@@ -69,7 +69,7 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
                     first_round.append(v.verdict)
                 if not v.supported:
                     failed.append(i)
-            deps.emit("check", {"round": rnd, "checked": len(pending), "failed": len(failed)})
+            deps.notify(run_id, "check", {"round": rnd, "checked": len(pending), "failed": len(failed)})
             if not failed or rnd == rounds:
                 pending = failed
                 break
@@ -134,7 +134,7 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "searchers": [{k: r[k] for k in ("sub_question", "searcher", "wave", "searches_used", "finished")} | {"pages": len(r["pages"]), "findings": len(r["findings"])} for r in state.get("reports", [])],
         }
         deps.store.update_run(run_id, report=report, usage=by_role, cost_usd=total, status="done")
-        deps.emit("done", {"cost_usd": total})
+        deps.notify(run_id, "done", {"cost_usd": total})
         return {"status": "done"}
 
     def extend(g: StateGraph) -> str:

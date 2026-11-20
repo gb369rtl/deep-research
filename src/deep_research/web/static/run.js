@@ -1,0 +1,156 @@
+// The run page: edit the plan, follow the search live, and read passages in the margin.
+(function () {
+  const root = document.getElementById("run");
+  if (!root) return;
+  const runId = root.dataset.run;
+  const status = root.dataset.status;
+
+  // ---- plan editor -------------------------------------------------------
+  const plan = document.getElementById("plan");
+  if (plan) {
+    const renumber = () => plan.querySelectorAll("li").forEach((li, i) => {
+      li.querySelector(".num").textContent = `1.${i + 1}`;
+      li.querySelector(".text").setAttribute("aria-label", `Sub-question ${i + 1}`);
+    });
+    plan.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-move]");
+      if (!btn) return;
+      const li = btn.closest("li");
+      if (btn.dataset.move === "up" && li.previousElementSibling) li.parentNode.insertBefore(li, li.previousElementSibling);
+      if (btn.dataset.move === "down" && li.nextElementSibling) li.parentNode.insertBefore(li.nextElementSibling, li);
+      if (btn.dataset.move === "remove" && plan.children.length > 1) li.remove();
+      renumber();
+    });
+    document.getElementById("add").addEventListener("click", () => {
+      if (plan.children.length >= 9) return;
+      const li = plan.lastElementChild.cloneNode(true);
+      li.querySelector(".text").textContent = "";
+      plan.appendChild(li);
+      renumber();
+      li.querySelector(".text").focus();
+    });
+    document.getElementById("start").addEventListener("click", async (e) => {
+      const items = [...plan.querySelectorAll(".text")].map((t) => t.textContent.trim()).filter(Boolean);
+      e.target.disabled = true;
+      const res = await fetch(`/api/runs/${runId}/plan`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: items }),
+      });
+      if (res.ok) location.reload(); else e.target.disabled = false;
+    });
+  }
+
+  // ---- live progress -----------------------------------------------------
+  if (["planning", "searching", "writing", "checking"].includes(status)) {
+    const body = document.querySelector("#register tbody");
+    const line = document.getElementById("status");
+    const source = new EventSource(`/api/runs/${runId}/stream?after=${root.dataset.last || 0}`);
+    const add = (cells) => {
+      if (!body) return;
+      const tr = document.createElement("tr");
+      tr.className = "new";
+      for (const [text, cls] of cells) {
+        const td = document.createElement("td");
+        if (cls) td.className = cls;
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    };
+    const time = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false });
+    source.addEventListener("search", (e) => {
+      const d = JSON.parse(e.data);
+      add([[time(d.at), "num"], [d.searcher], [`searched “${d.query}”`, "addr"], [`${d.results} results`]]);
+    });
+    source.addEventListener("fetch", (e) => {
+      const d = JSON.parse(e.data);
+      add([[time(d.at), "num"], [d.searcher], [d.url, "addr"], [d.status.replace(/_/g, " ")]]);
+    });
+    for (const kind of ["plan", "gap_check", "draft", "check"]) {
+      source.addEventListener(kind, (e) => {
+        const d = JSON.parse(e.data);
+        if (!line) return;
+        if (kind === "draft") line.textContent = `Writing done: ${d.facts} cited facts. Checking each one against its passage.`;
+        if (kind === "check") line.textContent = `Check round ${d.round}: ${d.checked} checked, ${d.failed} sent back.`;
+        if (kind === "gap_check") line.textContent = d.follow_ups.length ? `Coverage check: ${d.follow_ups.length} follow-up searches.` : "Coverage check: enough found. Writing.";
+      });
+    }
+    source.addEventListener("status", () => { source.close(); location.reload(); });
+  }
+
+  // ---- the apparatus -----------------------------------------------------
+  const margin = document.getElementById("margin");
+  if (!margin) return;
+  const marks = [...document.querySelectorAll(".text button[data-passage]")];
+  let current = -1;
+
+  function highlight(text, start, end) {
+    const frag = document.createDocumentFragment();
+    if (start == null || end == null || start < 0 || end > text.length) {
+      frag.appendChild(document.createTextNode(text));
+      return frag;
+    }
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(start, end);
+    frag.append(text.slice(0, start), mark, text.slice(end));
+    return frag;
+  }
+
+  async function show(button) {
+    const pid = Number(button.dataset.passage);
+    const res = await fetch(`/api/passages/${pid}`);
+    if (!res.ok) return;
+    const p = await res.json();
+    document.querySelectorAll(".s.active").forEach((s) => s.classList.remove("active"));
+    document.querySelectorAll('.sigla button[aria-pressed="true"]').forEach((b) => b.setAttribute("aria-pressed", "false"));
+    button.setAttribute("aria-pressed", "true");
+    const sentence = button.dataset.sentence ? document.getElementById(`s-${button.dataset.sentence}`) : null;
+    let start = null, end = null, verdict = null;
+    if (sentence) {
+      sentence.classList.add("active");
+      const [qp, qs, qe] = sentence.dataset.quote.split(":");
+      if (Number(qp) === pid) { start = Number(qs); end = Number(qe); }
+      verdict = sentence.dataset.verdict;
+    }
+    const box = document.createElement("div");
+    box.className = "passage";
+    const src = document.createElement("p");
+    src.className = "src";
+    const a = document.createElement("a");
+    a.href = p.url;
+    a.rel = "noopener noreferrer";
+    a.textContent = p.title || p.domain;
+    src.appendChild(a);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    const fetched = p.fetched_at ? new Date(p.fetched_at).toISOString().slice(0, 16).replace("T", " ") : "";
+    meta.textContent = [p.domain, fetched && `fetched ${fetched} UTC`, p.published && `published ${p.published}`].filter(Boolean).join(" · ");
+    const quote = document.createElement("blockquote");
+    quote.appendChild(highlight(p.text, start, end));
+    box.append(src, meta, quote);
+    if (verdict) {
+      const v = document.createElement("p");
+      v.className = "verdict" + (verdict === "supported" ? "" : " sent-back");
+      v.textContent = verdict === "supported" ? "Checked: supported ✓" : `Checked: ${verdict} ✕`;
+      box.appendChild(v);
+    }
+    margin.replaceChildren(box);
+    margin.classList.add("open");
+    const markEl = quote.querySelector("mark");
+    if (markEl) markEl.scrollIntoView({ block: "nearest" });
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-passage]");
+    if (!btn) return;
+    current = marks.indexOf(btn);
+    show(btn);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.isContentEditable || ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+    if (e.key !== "[" && e.key !== "]") return;
+    if (!marks.length) return;
+    current = e.key === "]" ? Math.min(marks.length - 1, current + 1) : Math.max(0, current - 1);
+    marks[current].focus();
+    show(marks[current]);
+  });
+})();

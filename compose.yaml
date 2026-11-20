@@ -1,0 +1,15 @@
+# PostgreSQL for deep-research: `docker compose up -d`, then
+# DEEP_RESEARCH_DSN=postgresql://postgres:research@127.0.0.1:5432/research
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_PASSWORD: research
+      POSTGRES_DB: research
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 and later keep their data in a versioned folder under here.
+      - pgdata:/var/lib/postgresql
+volumes:
+  pgdata:
