@@ -190,6 +190,10 @@ class Store:
             ).fetchall()
         return {r["id"]: r for r in rows}
 
+    def passages_of_page(self, page_id: int) -> list[int]:
+        with self._conn() as db:
+            return [r["id"] for r in db.execute("select id from passages where page_id = %s order by ord", (page_id,)).fetchall()]
+
     def run_passage_ids(self, run_id: str) -> set[int]:
         with self._conn() as db:
             rows = db.execute(
