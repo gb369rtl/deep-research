@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}{{ run.question }} · deep research{% endblock %}
+{% block body %}
+<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}">
+
+{% if run.status in ("planning", "awaiting_plan") %}
+<main class="single">
+  <h1 class="question">{{ run.question }}</h1>
+  {% if run.status == "planning" %}
+    <p class="status-line" id="status">Planning: choosing how much research the question needs and splitting it into sub-questions.</p>
+  {% else %}
+    <section aria-labelledby="h-plan">
+      <h2 id="h-plan">Plan</h2>
+      <p class="hint">Each line is one searcher. Change the wording, the order, or the number of lines (up to nine), then start.{% if run.tier %} This was judged a <strong>{{ run.tier }}</strong> question.{% endif %}</p>
+      <ol class="outline" id="plan">
+        {% for q in run.plan or [] %}
+        <li>
+          <span class="num">1.{{ loop.index }}</span>
+          <span class="text" contenteditable="true" role="textbox" aria-label="Sub-question {{ loop.index }}">{{ q }}</span>
+          <span class="moves">
+            <button type="button" data-move="up" aria-label="Move up">↑</button>
+            <button type="button" data-move="down" aria-label="Move down">↓</button>
+            <button type="button" data-move="remove" aria-label="Remove">×</button>
+          </span>
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="plan-actions">
+        <button type="button" id="add" class="quiet">Add a sub-question</button>
+        <button type="button" id="start">Start the search</button>
+      </p>
+    </section>
+  {% endif %}
+</main>
+
+{% elif not finished %}
+<main class="single wide">
+  <h1 class="question">{{ run.question }}</h1>
+  <p class="status-line" id="status">{{ run.status | replace("_", " ") | capitalize }}.</p>
+  <section aria-labelledby="h-reg">
+    <h2 id="h-reg">Accession register</h2>
+    <p class="hint">Every search and every page read, in order. Pages are stored with their text and fetch time; the report may cite only these.</p>
+    <table class="register" id="register">
+      <thead><tr><th class="num">Time</th><th>Searcher</th><th>Read</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for e in register %}
+        <tr>
+          <td class="num">{{ e.at.strftime("%H:%M:%S") }}</td>
+          <td>{{ e.data.searcher }}</td>
+          <td class="addr">{% if e.kind == "search" %}searched “{{ e.data.query }}”{% else %}{{ e.data.url }}{% endif %}</td>
+          <td>{% if e.kind == "search" %}{{ e.data.results }} results{% else %}{{ e.data.status | replace("_", " ") }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+
+{% elif run.status == "failed" %}
+<main class="single">
+  <h1 class="question">{{ run.question }}</h1>
+  <p class="status-line">The run failed: {{ run.error }}</p>
+</main>
+
+{% else %}
+<div class="edition">
+  <nav class="outline-col" aria-label="Contents">
+    <p class="label">Question</p>
+    <p class="restated">{{ report.restated or run.question }}</p>
+    <p class="label">Contents</p>
+    <ol class="toc">
+      {% for heading, _ in sections %}<li><a href="#sec-{{ loop.index }}">{{ heading }}</a></li>{% endfor %}
+      {% if report.disagreements %}<li><a href="#disagree">Where sources disagree</a></li>{% endif %}
+      <li><a href="#errata">Not confirmed</a></li>
+      <li><a href="#sources">Sources</a></li>
+      <li><a href="#receipt">How this was made</a></li>
+    </ol>
+  </nav>
+
+  <article class="text">
+    <h1>{{ report.title }}</h1>
+    {% for heading, sentences in sections %}
+    <section id="sec-{{ loop.index }}">
+      <h2>{{ heading }}</h2>
+      <p>
+        {%- for s in sentences -%}
+          {%- if s.kind == "fact" -%}
+            <span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{{ s.text }}</span>
+            {%- for pid in s.passage_ids -%}<sup class="sigla"><button type="button" data-passage="{{ pid }}" data-sentence="{{ s.index }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{%- endfor %}
+          {% else -%}
+            <span class="s framing">{{ s.text }}</span>
+          {% endif -%}
+        {%- endfor -%}
+      </p>
+    </section>
+    {% endfor %}
+
+    {% if report.disagreements %}
+    <section id="disagree">
+      <h2>Where sources disagree</h2>
+      {% for d in report.disagreements %}
+      <p><strong>{{ d.topic }}.</strong>
+        {% for p in d.positions %}{{ p.claim }}{% for pid in p.passage_ids %}<sup class="sigla"><button type="button" data-passage="{{ pid }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{% endfor %}{% if not loop.last %} By contrast, {% endif %}{% endfor %}</p>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    <section id="errata" class="errata">
+      <h2>Not confirmed</h2>
+      {% if report.not_found %}
+      <p class="label">Searched for, not found</p>
+      <ul>{% for x in report.not_found %}<li>{{ x }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if report.could_not_confirm %}
+      <p class="label">Found, but the cited passage did not support it</p>
+      <ul>{% for c in report.could_not_confirm %}<li><span class="struck">{{ c.text }}</span> <span class="why">{{ c.reason or c.why }}</span></li>{% endfor %}</ul>
+      {% endif %}
+      {% if not report.not_found and not report.could_not_confirm %}<p>Nothing: every planned point was found, and every sentence passed its check.</p>{% endif %}
+    </section>
+
+    <section id="sources">
+      <h2>Sources</h2>
+      <ol class="sources">
+        {% for src in sources %}
+        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span></li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section id="receipt" class="receipt">
+      <h2>How this was made</h2>
+      {% set chk = report.check or {} %}
+      <table class="register">
+        <tbody>
+          <tr><th>Question judged</th><td>{{ report.tier }}; {{ report.plan | length }} sub-questions, {{ report.searchers | length }} searchers</td></tr>
+          {% if chk.first_round %}
+          <tr><th>First draft</th><td>{{ chk.first_round.supported }} of {{ chk.first_round.facts }} facts fully supported, {{ chk.first_round.partial }} partly, {{ chk.first_round.unsupported }} not</td></tr>
+          <tr><th>Released</th><td>{{ chk.released.facts }} facts, all supported by their cited passages; {{ chk.removed }} removed after {{ chk.rounds }} repair rounds</td></tr>
+          {% endif %}
+          <tr><th>Cost</th><td>{{ "$%.2f" | format(run.cost_usd) if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ "$%.2f" | format(u.cost_usd) }}{% endfor %}</td></tr>
+          <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </article>
+
+  <aside class="margin" id="margin" aria-live="polite">
+    <p class="label">Apparatus</p>
+    <p class="hint">Choose a numbered mark to read the passage it cites. Keys [ and ] step through them.</p>
+  </aside>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/run.js" defer></script>{% endblock %}

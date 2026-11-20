@@ -1,0 +1,99 @@
+/* Apparatus: the report as a text with a critical apparatus. Greyscale, with one
+   oxblood accent for citation marks and the active passage. Neutral white, not cream. */
+
+:root {
+  --page: #FCFCFC;
+  --margin: #F2F2F3;
+  --ink: #1A1A1C;
+  --ink-2: #5B5C61;
+  --rule: #8C8D93;
+  --hair: #D4D4D8;
+  --cite-hl: #DEDEE2;
+  --sigla: #7A2232;
+  --focus: #1A1A1C;
+  --serif: "Literata", Georgia, serif;
+  --sans: "Public Sans", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 15px/24px var(--sans); }
+a { color: var(--ink); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1, h2 { font-family: var(--serif); font-weight: 600; letter-spacing: 0; }
+h2 { font-size: 21px; line-height: 30px; margin: 40px 0 12px; }
+button { font: 500 14px/20px var(--sans); color: var(--page); background: var(--ink); border: 1px solid var(--ink); padding: 9px 16px; cursor: pointer; border-radius: 2px; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--rule); }
+.label { font: 600 12px/16px var(--sans); color: var(--ink-2); margin: 24px 0 6px; }
+.hint { color: var(--ink-2); font-size: 14px; max-width: 64ch; }
+
+.masthead { display: flex; gap: 16px; align-items: baseline; padding: 18px 32px; border-bottom: 1px solid var(--hair); }
+.masthead a { font: 600 15px/20px var(--sans); text-decoration: none; }
+.masthead span { color: var(--ink-2); font-size: 13px; }
+
+.single { max-width: 44rem; margin: 48px auto 96px; padding: 0 24px; }
+.single.wide { max-width: 68rem; }
+.question { font-size: 30px; line-height: 38px; margin: 0 0 12px; }
+.status-line { color: var(--ink-2); }
+
+.ask label { display: block; font: 600 13px/18px var(--sans); color: var(--ink-2); margin-bottom: 8px; }
+.ask textarea { width: 100%; font: 400 20px/30px var(--serif); color: var(--ink); background: var(--page); border: 1px solid var(--rule); padding: 12px 14px; resize: vertical; }
+
+/* The plan: a decimal outline, because the plan is a hierarchy. */
+.outline { list-style: none; padding: 0; margin: 20px 0; border-top: 1px solid var(--hair); }
+.outline li { display: grid; grid-template-columns: 3rem 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.outline .num { font: 500 14px/28px var(--sans); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.outline .text { font: 400 18px/28px var(--serif); outline: none; padding: 0 4px; }
+.outline .text:focus-visible { box-shadow: 0 1px 0 var(--sigla); }
+.outline .moves { display: flex; gap: 4px; }
+.outline .moves button { background: transparent; color: var(--ink-2); border: 1px solid var(--hair); padding: 2px 9px; min-width: 28px; min-height: 28px; }
+.plan-actions { display: flex; gap: 12px; justify-content: flex-end; }
+
+/* The register: 28px rows, hairlines, tabular time, status as a word. */
+.register { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.register th { text-align: left; font-weight: 600; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+.register td { padding: 4px 8px; height: 28px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.register .num { text-align: right; white-space: nowrap; }
+.register .addr { overflow-wrap: anywhere; color: var(--ink-2); }
+.register tr.new td { animation: arrive 600ms ease-out; }
+@keyframes arrive { from { background: var(--cite-hl); } to { background: transparent; } }
+
+/* The edition: outline | text | margin. */
+.edition { display: grid; grid-template-columns: 13rem minmax(0, 38rem) 20rem; gap: 40px; max-width: 80rem; margin: 40px auto 96px; padding: 0 32px; }
+.outline-col { position: sticky; top: 24px; align-self: start; font-size: 13px; }
+.outline-col .restated { font-family: var(--serif); font-size: 15px; line-height: 22px; margin: 0; }
+.toc { padding-left: 18px; margin: 0; color: var(--ink-2); }
+.toc a { text-decoration: none; }
+.text { font: 400 18px/29px var(--serif); font-optical-sizing: auto; }
+.text h1 { font-size: 34px; line-height: 42px; margin: 0 0 8px; }
+.text p { margin: 0 0 18px; max-width: 66ch; }
+.s.active { text-decoration: underline 1px var(--sigla); text-underline-offset: 4px; }
+.sigla button { font: 600 11px/1 var(--sans); color: var(--sigla); background: none; border: 0; padding: 0 1px 0 2px; cursor: pointer; vertical-align: super; }
+.sigla button[aria-pressed="true"] { text-decoration: underline; }
+.errata ul { padding-left: 20px; }
+.errata .struck { text-decoration: line-through; text-decoration-color: var(--rule); }
+.errata .why { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }
+.sources { font: 400 14px/22px var(--sans); padding-left: 24px; }
+.sources .meta { color: var(--ink-2); }
+.linkish { background: none; color: var(--ink); border: 0; padding: 0; font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
+.receipt th { width: 11rem; }
+
+.margin { position: sticky; top: 24px; align-self: start; font-size: 14px; line-height: 22px; max-height: calc(100vh - 48px); overflow: auto; }
+.passage { border-top: 1px solid var(--rule); padding-top: 12px; animation: open 160ms ease-out; }
+.passage .src { font-weight: 600; margin: 0; }
+.passage .meta { color: var(--ink-2); font-size: 13px; margin: 2px 0 10px; }
+.passage blockquote { margin: 0; font: 400 15px/24px var(--serif); white-space: pre-wrap; }
+.passage mark { background: var(--cite-hl); color: inherit; text-decoration: underline 1px var(--ink); text-underline-offset: 3px; }
+.passage .verdict { margin-top: 12px; font-weight: 600; }
+.passage .verdict.sent-back { color: var(--sigla); }
+@keyframes open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 1279px) {
+  .edition { grid-template-columns: minmax(0, 38rem); justify-content: center; }
+  .outline-col { position: static; }
+  .margin { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-height: 45vh; background: var(--margin); border-top: 1px solid var(--rule); padding: 12px 24px 20px; z-index: 2; }
+  .margin:not(.open) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .register tr.new td, .passage { animation: none; }
+  .register tr.new td:last-child::after { content: " · new"; color: var(--ink-2); }
+}
