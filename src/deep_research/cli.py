@@ -77,6 +77,52 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+
+    from .eval import questions as qs
+    from .llm import make_llm
+    from .service import deps_from_env
+
+    out = Path(args.out)
+    if args.step == "questions":
+        frames = qs.sample_frames(qs.fetch_frames(), args.n)
+        own = qs.load(Path(args.own)) if args.own else []
+        qs.save(frames + own, out / "questions.jsonl")
+        print(f"{len(frames)} FRAMES + {len(own)} own questions -> {out / 'questions.jsonl'}")
+        return 0
+    if args.step in ("judge", "ablate") and not args.judge:
+        sys.exit("--judge is required: a model from a different family than the checker, as provider:model")
+    deps = deps_from_env(_roles(args))
+    if args.step == "run":
+        from .eval.run import run_questions
+
+        run_questions(qs.load(out / "questions.jsonl"), deps, out)
+    elif args.step == "judge":
+        from .eval.run import judge_runs
+
+        print(json.dumps(judge_runs(qs.load(out / "questions.jsonl"), deps, lambda role: make_llm(args.judge), out), indent=2))
+    elif args.step == "ablate":
+        from .eval.run import ablate
+
+        print(json.dumps(ablate(deps, lambda role: make_llm(args.judge), out), indent=2))
+    elif args.step == "planted":
+        from .eval.planted import make_pairs, save
+
+        save(make_pairs(deps.store.all_passages(), n=args.n), out / "planted_pairs.jsonl")
+        print(f"pairs -> {out / 'planted_pairs.jsonl'}")
+    elif args.step == "calibrate":
+        from .eval.calibrate import calibrate
+        from .eval.planted import load
+
+        pairs = [p for f in args.pairs for p in load(Path(f))]
+        result = calibrate(lambda role: make_llm(args.checker or "anthropic:claude-haiku-5-5"), pairs)
+        (out / f"calibration-{(args.checker or 'haiku').replace(':', '_').replace('/', '_')}.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     from .service import deps_from_env
 
@@ -109,6 +155,18 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--host", default="127.0.0.1")
     demo.add_argument("--port", type=int, default=8000)
     demo.set_defaults(func=cmd_demo)
+    ev = sub.add_parser("eval", help="measure: questions, run, judge, ablate, planted, calibrate")
+    ev.add_argument("step", choices=["questions", "run", "judge", "ablate", "planted", "calibrate"])
+    ev.add_argument("--out", default="eval/latest", help="directory for this evaluation")
+    ev.add_argument("--n", type=int, default=20, help="questions: FRAMES sample size; planted: number of pairs")
+    ev.add_argument("--own", help="questions: a JSON Lines file of your own questions")
+    ev.add_argument(
+        "--judge",
+        help="judge and ablate: provider:model of the independent judge, from a different family than the checker (e.g. openai:<model> or gemini:<model>)",
+    )
+    ev.add_argument("--pairs", nargs="*", default=[], help="calibrate: labelled pair files")
+    roles(ev)
+    ev.set_defaults(func=cmd_eval)
     ingest = sub.add_parser("ingest", help="fetch and store pages")
     ingest.add_argument("urls", nargs="+")
     ingest.set_defaults(func=cmd_ingest)
