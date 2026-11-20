@@ -37,7 +37,7 @@ def pg_dsn():
     name = f"dr-test-pg-{uuid.uuid4().hex[:8]}"
     subprocess.run(
         ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=test", "-e", "POSTGRES_DB=research",
-         "-p", f"127.0.0.1:{port}:5432", "postgres:17-alpine"],
+         "-p", f"127.0.0.1:{port}:5432", "postgres:19-alpine"],
         check=True, capture_output=True, timeout=300,
     )
     dsn = f"postgresql://postgres:test@127.0.0.1:{port}/research"
