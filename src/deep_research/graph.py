@@ -1,0 +1,209 @@
+"""The research run as a LangGraph graph.
+
+scope -> plan -> review (the user may edit the plan) -> searchers, one per
+sub-question, all at once (dynamic fan-out with Send) -> gap check (at most one
+follow-up wave) -> write -> [later stages: check and repair] -> end.
+
+Nodes are closures over the run's dependencies (models, search, fetcher, store),
+so the graph state holds only plain data and can be checkpointed.
+"""
+
+from __future__ import annotations
+
+import operator
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from typing import Annotated, Any, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, Send, interrupt
+
+from .agents import supervisor
+from .agents.searcher import Searcher
+from .agents.writer import Draft, write_report
+from .fetch.fetcher import Fetcher
+from .llm import LLM, Usage
+from .search.providers import SearchProvider
+from .store import Store
+
+
+@dataclass
+class Roles:
+    """Which model plays which part. The checker is small on purpose: its job is narrow."""
+
+    supervisor: str = "anthropic:claude-opus-5-5"
+    searcher: str = "anthropic:claude-opus-5-5"
+    writer: str = "anthropic:claude-opus-5-5"
+    checker: str = "anthropic:claude-haiku-5-5"
+
+
+@dataclass
+class Deps:
+    llm_for: Callable[[str], LLM]  # role name -> a fresh model client
+    search: SearchProvider
+    fetcher: Fetcher
+    store: Store
+    emit: Callable[[str, dict[str, Any]], None] = field(default=lambda kind, data: None)
+    max_concurrency: int = 8
+
+
+class State(TypedDict, total=False):
+    run_id: str
+    question: str
+    restated: str
+    tier: str
+    clarifying_question: str
+    plan: list[str]
+    follow_ups: list[str]
+    reports: Annotated[list[dict[str, Any]], operator.add]
+    usage: Annotated[list[dict[str, Any]], operator.add]
+    draft: dict[str, Any]
+    status: str
+
+
+class SearchTask(TypedDict):
+    run_id: str
+    question: str
+    sub_question: str
+    tier: str
+    wave: int
+    index: int
+
+
+def usage_row(role: str, u: Usage) -> dict[str, Any]:
+    return {"role": role, **asdict(u)}
+
+
+def draft_to_dict(draft: Draft) -> dict[str, Any]:
+    return {
+        "title": draft.title,
+        "sentences": [asdict(s) for s in draft.sentences],
+        "disagreements": draft.disagreements,
+        "not_found": draft.not_found,
+        "dropped": draft.dropped,
+    }
+
+
+def build_graph(
+    deps: Deps,
+    *,
+    review_plan: bool = True,
+    extend: Callable[[StateGraph], str] | None = None,
+    checkpointer=None,
+):
+    """`extend` lets a later stage add nodes after the writer and returns the name of its first node."""
+
+    def scope_node(state: State) -> dict[str, Any]:
+        s = supervisor.scope(deps.llm_for("supervisor"), state["question"])
+        deps.store.update_run(state["run_id"], tier=s.tier, status="planning")
+        deps.emit("scope", {"tier": s.tier, "restated": s.restated})
+        return {"restated": s.restated, "tier": s.tier, "clarifying_question": s.clarifying_question, "usage": [usage_row("supervisor", s.usage)]}
+
+    def plan_node(state: State) -> dict[str, Any]:
+        subs, u = supervisor.plan(deps.llm_for("supervisor"), state["restated"], state["tier"])
+        deps.store.update_run(state["run_id"], plan=subs)
+        deps.emit("plan", {"plan": subs})
+        return {"plan": subs, "usage": [usage_row("supervisor", u)]}
+
+    def review_node(state: State) -> dict[str, Any]:
+        if not review_plan:
+            return {}
+        edited = interrupt({"plan": state["plan"], "tier": state["tier"], "clarifying_question": state.get("clarifying_question", "")})
+        subs = [str(s).strip() for s in (edited or []) if str(s).strip()] or state["plan"]
+        deps.store.update_run(state["run_id"], plan=subs)
+        return {"plan": subs}
+
+    def tasks(state: State, questions: list[str], wave: int) -> list[Send]:
+        return [
+            Send("searcher", SearchTask(run_id=state["run_id"], question=state["restated"], sub_question=q, tier=state["tier"], wave=wave, index=i))
+            for i, q in enumerate(questions, start=1)
+        ]
+
+    def fan_out(state: State) -> list[Send]:
+        deps.store.update_run(state["run_id"], status="searching")
+        return tasks(state, state["plan"], 1)
+
+    def searcher_node(task: SearchTask) -> dict[str, Any]:
+        searcher = Searcher(
+            llm=deps.llm_for("searcher"),
+            search=deps.search,
+            fetcher=deps.fetcher,
+            store=deps.store,
+            run_id=task["run_id"],
+            name=f"searcher-{task['wave']}.{task['index']}",
+            budget=supervisor.TIERS[task["tier"]].budget,
+            emit=deps.emit,
+        )
+        r = searcher.run(task["sub_question"], task["question"])
+        report = {
+            "sub_question": r.sub_question,
+            "searcher": r.searcher,
+            "wave": task["wave"],
+            "findings": r.findings,
+            "rejected": r.rejected,
+            "gaps": r.gaps,
+            "searches_used": r.searches_used,
+            "pages": r.pages,
+            "finished": r.finished,
+        }
+        return {"reports": [report], "usage": [usage_row("searcher", r.usage)]}
+
+    def gap_node(state: State) -> dict[str, Any]:
+        # One follow-up wave at most: once wave 2 has reported, go on to writing.
+        if any(r["wave"] == 2 for r in state.get("reports", [])):
+            return {"follow_ups": []}
+        follow, u = supervisor.gap_check(deps.llm_for("supervisor"), state["restated"], state["plan"], state.get("reports", []))
+        deps.emit("gap_check", {"follow_ups": follow})
+        return {"follow_ups": follow, "usage": [usage_row("supervisor", u)]}
+
+    def after_gap(state: State) -> list[Send] | str:
+        follow = state.get("follow_ups") or []
+        return tasks(state, follow, 2) if follow else "write"
+
+    def write_node(state: State) -> dict[str, Any]:
+        deps.store.update_run(state["run_id"], status="writing")
+        reports = state.get("reports", [])
+        findings = [f for r in reports for f in r["findings"]]
+        plan_all = state["plan"] + [r["sub_question"] for r in reports if r["wave"] == 2]
+        draft = write_report(llm=deps.llm_for("writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings)
+        deps.emit("draft", {"facts": len(draft.facts), "dropped": len(draft.dropped)})
+        return {"draft": draft_to_dict(draft), "usage": [usage_row("writer", draft.usage)]}
+
+    g = StateGraph(State)
+    g.add_node("scope", scope_node)
+    g.add_node("plan", plan_node)
+    g.add_node("review", review_node)
+    g.add_node("searcher", searcher_node)
+    g.add_node("gap_check", gap_node)
+    g.add_node("write", write_node)
+    g.add_edge(START, "scope")
+    g.add_edge("scope", "plan")
+    g.add_edge("plan", "review")
+    g.add_conditional_edges("review", fan_out, ["searcher"])
+    g.add_edge("searcher", "gap_check")
+    g.add_conditional_edges("gap_check", after_gap, ["searcher", "write"])
+    g.add_edge("write", extend(g) if extend else END)
+    return g.compile(checkpointer=checkpointer or InMemorySaver())
+
+
+def new_run_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _config(run_id: str, deps: Deps) -> dict[str, Any]:
+    return {"configurable": {"thread_id": run_id}, "max_concurrency": deps.max_concurrency, "recursion_limit": 60}
+
+
+def start(graph, deps: Deps, question: str, *, run_id: str | None = None, settings: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
+    """Create a run and go as far as the plan review (or to the end, without review)."""
+    run_id = run_id or new_run_id()
+    deps.store.create_run(run_id, question, settings or {})
+    result = graph.invoke({"run_id": run_id, "question": question, "reports": [], "usage": []}, _config(run_id, deps))
+    return run_id, result
+
+
+def resume(graph, deps: Deps, run_id: str, plan: list[str] | None = None) -> dict[str, Any]:
+    """Continue after the plan review with the user's edited plan, or the proposed one when `plan` is None."""
+    return graph.invoke(Command(resume=plan), _config(run_id, deps))
