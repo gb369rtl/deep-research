@@ -1,0 +1,248 @@
+"""The store: PostgreSQL holds every page read, its passages, the findings, the claims and the verdicts.
+
+Writes are idempotent where LangGraph may repeat them: a node re-runs from its
+start after a retry, so saving the same page twice must not create a second copy.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+import psycopg
+from psycopg.rows import dict_row
+
+from .fetch.fetcher import FetchResult
+from .fetch.passages import split_passages
+
+SCHEMA = """
+create table if not exists runs (
+    id           text primary key,
+    question     text not null,
+    tier         text,
+    plan         jsonb,
+    settings     jsonb,
+    status       text not null,
+    report       jsonb,
+    usage        jsonb,
+    cost_usd     double precision,
+    error        text,
+    started_at   timestamptz not null default now(),
+    finished_at  timestamptz
+);
+create table if not exists pages (
+    id             bigserial primary key,
+    url            text not null,
+    final_url      text not null,
+    status         text not null,
+    content_type   text,
+    title          text,
+    text           text,
+    text_hash      text,
+    published_date text,
+    modified_date  text,
+    error          text,
+    fetched_at     timestamptz not null default now()
+);
+create unique index if not exists pages_url_hash on pages (url, coalesce(text_hash, status));
+create table if not exists passages (
+    id          bigserial primary key,
+    page_id     bigint not null references pages(id),
+    ord         integer not null,
+    start_char  integer not null,
+    end_char    integer not null,
+    text        text not null,
+    unique (page_id, ord)
+);
+create table if not exists run_pages (
+    run_id   text not null references runs(id),
+    page_id  bigint not null references pages(id),
+    searcher text,
+    query    text,
+    primary key (run_id, page_id)
+);
+create table if not exists findings (
+    id           bigserial primary key,
+    run_id       text not null references runs(id),
+    sub_question text not null,
+    claim        text not null,
+    passage_ids  bigint[] not null,
+    searcher     text
+);
+create table if not exists claims (
+    id           bigserial primary key,
+    run_id       text not null references runs(id),
+    section      text not null,
+    ord          integer not null,
+    round        integer not null,
+    sentence     text not null,
+    claim        text not null,
+    passage_ids  bigint[] not null,
+    verdict      text,
+    quote        text,
+    reason       text,
+    judge        text
+);
+create table if not exists events (
+    seq     bigserial primary key,
+    run_id  text not null,
+    kind    text not null,
+    data    jsonb,
+    at      timestamptz not null default now()
+);
+"""
+
+
+@dataclass(frozen=True)
+class StoredPage:
+    id: int
+    url: str
+    status: str
+    title: str
+    passage_ids: list[int]
+
+
+class Store:
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+        with self._conn() as db:
+            db.execute(SCHEMA)
+
+    def _conn(self) -> psycopg.Connection:
+        return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
+
+    # runs ---------------------------------------------------------------
+    def create_run(self, run_id: str, question: str, settings: dict[str, Any]) -> None:
+        with self._conn() as db:
+            db.execute(
+                "insert into runs (id, question, settings, status) values (%s, %s, %s, 'planning') on conflict (id) do nothing",
+                (run_id, question, json.dumps(settings)),
+            )
+
+    def update_run(self, run_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        cols, vals = [], []
+        for k, v in fields.items():
+            cols.append(f"{k} = %s")
+            vals.append(json.dumps(v) if k in ("plan", "settings", "report", "usage") else v)
+        if fields.get("status") in ("done", "failed"):
+            cols.append("finished_at = now()")
+        with self._conn() as db:
+            db.execute(f"update runs set {', '.join(cols)} where id = %s", (*vals, run_id))
+
+    def run(self, run_id: str) -> dict[str, Any] | None:
+        with self._conn() as db:
+            return db.execute("select * from runs where id = %s", (run_id,)).fetchone()
+
+    def runs(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute("select id, question, status, cost_usd, started_at, finished_at from runs order by started_at desc limit %s", (limit,)).fetchall()
+
+    # pages and passages -------------------------------------------------
+    def save_page(self, result: FetchResult, *, run_id: str | None = None, searcher: str = "", query: str = "") -> StoredPage:
+        """Store a fetched page and its passages once; later calls with the same text return the stored copy."""
+        with self._conn() as db, db.transaction():
+            row = db.execute(
+                """
+                insert into pages (url, final_url, status, content_type, title, text, text_hash, published_date, modified_date, error)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                on conflict (url, coalesce(text_hash, status)) do update set fetched_at = pages.fetched_at
+                returning id, (xmax = 0) as inserted
+                """,
+                (
+                    result.url, result.final_url, result.status, result.content_type, result.title,
+                    result.text if result.ok else None, result.text_hash if result.ok else None,
+                    result.published, result.modified, result.error,
+                ),
+            ).fetchone()
+            page_id = row["id"]
+            if row["inserted"] and result.ok:
+                for p in split_passages(result.text):
+                    db.execute(
+                        "insert into passages (page_id, ord, start_char, end_char, text) values (%s, %s, %s, %s, %s) on conflict do nothing",
+                        (page_id, p.order, p.start, p.end, p.text),
+                    )
+            if run_id:
+                db.execute(
+                    "insert into run_pages (run_id, page_id, searcher, query) values (%s, %s, %s, %s) on conflict do nothing",
+                    (run_id, page_id, searcher, query),
+                )
+            ids = [r["id"] for r in db.execute("select id from passages where page_id = %s order by ord", (page_id,)).fetchall()]
+        return StoredPage(page_id, result.url, result.status, result.title, ids)
+
+    def passages(self, ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+        ids = list(dict.fromkeys(int(i) for i in ids))
+        if not ids:
+            return {}
+        with self._conn() as db:
+            rows = db.execute(
+                """
+                select p.id, p.page_id, p.ord, p.start_char, p.end_char, p.text,
+                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date
+                from passages p join pages g on g.id = p.page_id
+                where p.id = any(%s)
+                """,
+                (ids,),
+            ).fetchall()
+        return {r["id"]: r for r in rows}
+
+    def run_passage_ids(self, run_id: str) -> set[int]:
+        with self._conn() as db:
+            rows = db.execute(
+                "select p.id from passages p join run_pages r on r.page_id = p.page_id where r.run_id = %s", (run_id,)
+            ).fetchall()
+        return {r["id"] for r in rows}
+
+    def run_pages(self, run_id: str) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute(
+                """
+                select g.id, g.url, g.title, g.status, g.fetched_at, g.published_date, g.modified_date, r.searcher, r.query
+                from run_pages r join pages g on g.id = r.page_id where r.run_id = %s order by g.id
+                """,
+                (run_id,),
+            ).fetchall()
+
+    # findings, claims, events -------------------------------------------
+    def add_findings(self, run_id: str, sub_question: str, searcher: str, findings: list[dict[str, Any]]) -> None:
+        with self._conn() as db:
+            for f in findings:
+                db.execute(
+                    "insert into findings (run_id, sub_question, claim, passage_ids, searcher) values (%s, %s, %s, %s, %s)",
+                    (run_id, sub_question, f["claim"], [int(i) for i in f["passage_ids"]], searcher),
+                )
+
+    def findings(self, run_id: str) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute("select * from findings where run_id = %s order by id", (run_id,)).fetchall()
+
+    def add_claim(self, run_id: str, **row: Any) -> int:
+        with self._conn() as db:
+            return db.execute(
+                """
+                insert into claims (run_id, section, ord, round, sentence, claim, passage_ids, verdict, quote, reason, judge)
+                values (%(run_id)s, %(section)s, %(ord)s, %(round)s, %(sentence)s, %(claim)s, %(passage_ids)s, %(verdict)s, %(quote)s, %(reason)s, %(judge)s)
+                returning id
+                """,
+                {"run_id": run_id, "verdict": None, "quote": None, "reason": None, "judge": None, **row},
+            ).fetchone()["id"]
+
+    def claims(self, run_id: str) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute("select * from claims where run_id = %s order by round, section, ord", (run_id,)).fetchall()
+
+    def event(self, run_id: str, kind: str, data: dict[str, Any]) -> None:
+        with self._conn() as db:
+            db.execute("insert into events (run_id, kind, data) values (%s, %s, %s)", (run_id, kind, json.dumps(data, default=str)))
+
+    def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute("select * from events where run_id = %s and seq > %s order by seq", (run_id, after)).fetchall()
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
