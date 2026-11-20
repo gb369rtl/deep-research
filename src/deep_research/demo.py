@@ -1,0 +1,152 @@
+"""An offline demo: a small made-up corpus served locally, and scripted models for every role.
+
+    deep-research demo --port 8000
+
+Everything except the models is real: the fetcher, robots.txt, the store, the
+graph with its parallel searchers, the citation check and the pages. The models
+are scripted so the demo needs no key; their behaviour is deterministic, not
+intelligent. The corpus is invented for the demo and says so on every page.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+
+from .agents import supervisor as sup
+from .fetch.fetcher import Fetcher
+from .graph import Deps
+from .llm import ScriptedLLM, ToolResultsMessage, Turn
+from .search.providers import LocalSearch, SearchResult
+from .store import Store
+
+NOTICE = "This page is invented for the deep-research demo."
+
+# path: (title, published, paragraphs)
+CORPUS: dict[str, tuple[str, str, list[str]]] = {
+    "/survey-2025": ("Northern lake survey, 2025 results", "2025-04-02", [
+        "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+        "In spring 2025 the survey recorded 1,240 nesting pairs, up from 1,117 pairs in spring 2023, a rise of eleven percent.",
+        "Eight of the twelve sites gained pairs; the two sites nearest the new marina lost pairs in both years.",
+    ]),
+    "/marina-study": ("Disturbance near the new marina", "2024-09-18", [
+        "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+        "Nesting attempts at the two closest sites fell by a third between 2022 and 2024, while sites more than one kilometre away were unaffected.",
+    ]),
+    "/winter-count": ("Winter count of the northern population", "2026-01-20", [
+        "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+        "Winter counts vary more than spring counts because birds move between lakes during cold spells.",
+    ]),
+    "/forum-thread": ("Forum: are the lake birds disappearing?", "2025-06-01", [
+        "A forum member wrote that there seemed to be fewer birds near the marina this summer.",
+        "Another replied that numbers further up the shore looked normal to them.",
+    ]),
+}
+PLAN = [
+    "What do the spring nesting surveys show about the trend?",
+    "Has the new marina affected nesting nearby?",
+    "What do winter counts show?",
+]
+
+
+class _Site:
+    def __init__(self) -> None:
+        pages = {"/robots.txt": (200, "text/plain", b"User-agent: *\nAllow: /\n")}
+        for path, (title, published, paras) in CORPUS.items():
+            body = "".join(f"<p>{p}</p>" for p in paras) + f"<p><em>{NOTICE}</em></p>"
+            html = f'<!doctype html><html><head><title>{title}</title><meta property="article:published_time" content="{published}"></head><body><article><h1>{title}</h1>{body}</article></body></html>'
+            pages[path] = (200, "text/html", html.encode())
+        routes = pages
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                status, ctype, body = routes.get(self.path, (404, "text/plain", b"not found"))
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+
+def _supervisor() -> ScriptedLLM:
+    def turn(req):
+        if req.system == sup.SCOPE_SYSTEM:
+            return Turn(text=json.dumps({"restated": req.messages[0].text, "tier": "simple", "clarifying_question": ""}))
+        if req.system.startswith("You split a research question"):
+            return Turn(text=json.dumps({"sub_questions": PLAN}))
+        return Turn(text=json.dumps({"sub_questions": []}))
+
+    return ScriptedLLM(turn, model="demo-supervisor")
+
+
+def _searcher() -> ScriptedLLM:
+    def turn(req):
+        results = [m for m in req.messages if isinstance(m, ToolResultsMessage)]
+        sub_q = req.messages[0].text.split("Your sub-question:", 1)[1].strip()
+        if not results:
+            return Turn(tool_calls=[("web_search", {"query": sub_q})])
+        last = results[-1].results[0].content
+        if len(results) == 1:
+            urls = re.findall(r'url="([^"]+)"', last)
+            return Turn(tool_calls=[("fetch_page", {"url": urls[0]})] if urls else [("finish", {"findings": [], "gaps": [sub_q]})])
+        found = re.findall(r'<passage id="(\d+)">\n(.+?)\n</passage>', last, re.S)
+        findings = []
+        for pid, text in found[:1]:
+            # The passage starts with the page title on its own line; take the first real sentence.
+            body = next((line for line in text.splitlines() if line.count(" ") > 6), text)
+            findings.append({"claim": body.split(". ")[0].strip().rstrip(".") + ".", "passage_ids": [int(pid)]})
+        return Turn(tool_calls=[("finish", {"findings": findings, "gaps": []})])
+
+    return ScriptedLLM(turn, model="demo-searcher")
+
+
+def _writer() -> ScriptedLLM:
+    def turn(req):
+        text = req.messages[0].text
+        if req.system.startswith("Some sentences of a research report failed"):
+            repairs = [{"index": int(i), "action": "drop", "text": "", "claim": "", "passage_ids": []} for i in re.findall(r"^(\d+)\. ", text, re.M)]
+            return Turn(text=json.dumps({"repairs": repairs}))
+        facts = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(r"^- (.+) \(passages ([\d, ]+)\)$", text, re.M)]
+        planted = {"text": "The marina has been closed since 2025.", "kind": "fact", "claim": "The marina has been closed since 2025.", "passage_ids": facts[0]["passage_ids"] if facts else []}
+        marina = [f for f in facts if "marina" in f["text"].lower()]
+        counts = [f for f in facts if f not in marina]
+        sections = [
+            {"heading": "What the counts show", "sentences": [{"text": "Three kinds of source bear on the question.", "kind": "framing", "claim": "", "passage_ids": []}, *counts]},
+            {"heading": "Near the marina", "sentences": [*marina, planted]},
+        ]
+        return Turn(text=json.dumps({"title": "How the lake's nesting population is changing", "sections": sections, "disagreements": [], "not_found": ["Counts from before 2015."]}))
+
+    return ScriptedLLM(turn, model="demo-writer")
+
+
+def _checker() -> ScriptedLLM:
+    def turn(req):
+        text = req.messages[0].text
+        claim = text.split("Claim: ", 1)[1].split("\n\nPassages:", 1)[0].strip().rstrip(".")
+        found = claim in text.split("\n\nPassages:", 1)[1]
+        return Turn(text=json.dumps({"verdict": "supported" if found else "unsupported", "quote": claim if found else "", "reason": "The passage states this." if found else "No passage says this."}))
+
+    return ScriptedLLM(turn, model="demo-checker")
+
+
+def demo_deps(dsn: str) -> Deps:
+    site = _Site()
+    docs = [SearchResult(site.base + path, title, " ".join(paras)[:300], published) for path, (title, published, paras) in CORPUS.items()]
+    roles = {"supervisor": _supervisor, "searcher": _searcher, "writer": _writer, "checker": _checker}
+    return Deps(
+        llm_for=lambda role: roles[role](),
+        search=LocalSearch(docs),
+        fetcher=Fetcher(httpx.Client(timeout=10.0), per_host_delay=0.2),
+        store=Store(dsn),
+    )
