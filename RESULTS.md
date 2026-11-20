@@ -1,0 +1,40 @@
+# Results
+
+Only measured numbers go in this file. Anything not yet measured says so, with the reason.
+
+## Where things stand (2026-11-20)
+
+The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate.
+
+| Number (from DESIGN.md "How it is measured", as revised) | Value | Why it is not measured yet |
+|---|---|---|
+| Support rate, strict and lenient, with a 95% interval over questions | not measured | needs model and search keys, and a judge model from a second provider |
+| Coverage (fact-stating sentences that carry a citation) | not measured | needs the same |
+| Answer correctness on the 20 FRAMES questions | not measured | needs the same |
+| Answer correctness on the owner's 20 questions | not measured | the 20 questions are still to be written by the owner |
+| Checker calibration (accuracy, kappa, confusion matrix) | not measured | needs a model key; hand-labelled pairs are still to be made |
+| Human audit agreement with the checker and the judge | not measured | needs finished runs, then a person to label a fifth of the sentences |
+| Ablation: no check vs 0, 1 and 2 repair rounds | not measured | needs model keys |
+| Cost and time per report, and cost per role | not measured | needs model and search keys |
+
+## What has been measured
+
+These are properties of the build, measured on the machine below. They are not results of the system.
+
+| What | Result |
+|---|---|
+| Test suite | 26 of 26 passed in 19.2 s (`uv run pytest`, 2026-11-20, Python 3.14.10, PostgreSQL 19 in Docker) |
+| Parallel searchers | 5 of 5 searches overlapped in time in the fan-out test (a search provider that records concurrent calls) |
+| Public question set | 20 questions drawn from the 824 in FRAMES with a fixed seed, stored in `eval/questions/frames-20.jsonl` |
+
+## Machine
+
+- CPU: 13th Gen Intel Core i5-13450HX, 10 cores, 16 threads
+- Memory: 16 GB
+- GPU: NVIDIA GeForce RTX 3050 6 GB Laptop GPU (not used by this project)
+- OS: Windows 11 Home; Docker Desktop with Docker Engine 29.1.3
+- Python 3.14.10; LangGraph 1.2.24; PostgreSQL 19 (`postgres:19-alpine`)
+
+## Models
+
+None yet. The defaults for the measured runs are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
