@@ -17,8 +17,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
+from . import __version__
 from .agents.supervisor import TIERS
-from .service import ResearchService
+from .config import ROLE_LABELS
+from .service import NotReady, ResearchService
 
 HERE = Path(__file__).resolve().parent
 FINISHED = {"done", "failed"}
@@ -52,6 +54,7 @@ def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
+    templates.env.globals.update(config=service.config, role_labels=ROLE_LABELS)
     store = service.deps.store
 
     def run_or_404(run_id: str) -> dict[str, Any]:
@@ -60,16 +63,36 @@ def create_app(service: ResearchService) -> FastAPI:
             raise HTTPException(404, f"no run {run_id}")
         return run
 
+    def home_page(request: Request, *, question: str = "", error: str = "", status_code: int = 200):
+        context = {"runs": store.runs(), "question": question, "error": error}
+        return templates.TemplateResponse(request, "home.html", context, status_code=status_code)
+
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
-        return templates.TemplateResponse(request, "home.html", {"runs": store.runs()})
+        return home_page(request)
 
     @app.post("/runs")
-    def ask(question: str = Form(...)):
+    def ask(request: Request, question: str = Form("")):
         question = question.strip()
         if not question:
-            raise HTTPException(400, "ask a question")
-        return RedirectResponse(f"/runs/{service.start(question)}", status_code=303)
+            return home_page(request, error="Write a question first.", status_code=400)
+        try:
+            run_id = service.start(question)
+        except NotReady:
+            # The page already lists what to set; keep the question so nothing typed is lost.
+            return home_page(request, question=question, status_code=503)
+        return RedirectResponse(f"/runs/{run_id}", status_code=303)
+
+    @app.get("/healthz")
+    def healthz():
+        database = store.ping()
+        body = {
+            "status": "ok" if database else "error",
+            "version": __version__,
+            "database": "ok" if database else "unreachable",
+            **service.config.public(),
+        }
+        return JSONResponse(body, status_code=200 if database else 503)
 
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: str):
@@ -83,12 +106,15 @@ def create_app(service: ResearchService) -> FastAPI:
             if p:
                 sources.append({"n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc, "fetched": p["fetched_at"], "published": p["published_date"]})
         tier = TIERS.get(run.get("tier") or "", None)
+        events = store.events(run_id)
+        failure = next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {})
         return templates.TemplateResponse(
             request,
             "run.html",
             {
                 "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
-                "register": [e for e in store.events(run_id) if e["kind"] in ("fetch", "search")],
+                "register": [e for e in events if e["kind"] in ("fetch", "search")], "failure": failure,
+                "settings": run.get("settings") or {},
                 "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
             },
         )
