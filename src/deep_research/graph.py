@@ -39,6 +39,10 @@ class Roles:
     checker: str = "anthropic:claude-haiku-5-5"
 
 
+class RunStopped(Exception):
+    """Raised inside the graph when the person stopped the run; what was stored stays stored."""
+
+
 @dataclass
 class Deps:
     llm_for: Callable[[str], LLM]  # role name -> a fresh model client
@@ -47,11 +51,26 @@ class Deps:
     store: Store
     emit: Callable[[str, dict[str, Any]], None] = field(default=lambda kind, data: None)
     max_concurrency: int = 8
+    stops: set[str] = field(default_factory=set)  # runs asked to stop
+    spent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # usage rows so far, per run
 
     def notify(self, run_id: str, kind: str, data: dict[str, Any]) -> None:
         """Record a progress event (the page and the stream read these) and pass it to `emit`."""
         self.store.event(run_id, kind, data)
         self.emit(kind, data)
+
+    def stopping(self, run_id: str) -> bool:
+        return run_id in self.stops
+
+    def check_stop(self, run_id: str) -> None:
+        """Called between steps: a stopped run ends at the next step instead of starting it."""
+        if run_id in self.stops:
+            raise RunStopped(run_id)
+
+    def spend(self, run_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Keep usage as it happens, so a run that stops part-way still knows what it cost."""
+        self.spent.setdefault(run_id, []).extend(rows)
+        return rows
 
 
 class State(TypedDict, total=False):
@@ -101,21 +120,26 @@ def build_graph(
     """`extend` lets a later stage add nodes after the writer and returns the name of its first node."""
 
     def scope_node(state: State) -> dict[str, Any]:
+        deps.check_stop(state["run_id"])
         s = supervisor.scope(deps.llm_for("supervisor"), state["question"])
         deps.store.update_run(state["run_id"], tier=s.tier, status="planning")
         deps.notify(state["run_id"], "scope", {"tier": s.tier, "restated": s.restated})
-        return {"restated": s.restated, "tier": s.tier, "clarifying_question": s.clarifying_question, "usage": [usage_row("supervisor", s.usage)]}
+        usage = deps.spend(state["run_id"], [usage_row("supervisor", s.usage)])
+        return {"restated": s.restated, "tier": s.tier, "clarifying_question": s.clarifying_question, "usage": usage}
 
     def plan_node(state: State) -> dict[str, Any]:
+        deps.check_stop(state["run_id"])
         subs, u = supervisor.plan(deps.llm_for("supervisor"), state["restated"], state["tier"])
         deps.store.update_run(state["run_id"], plan=subs)
         deps.notify(state["run_id"], "plan", {"plan": subs})
-        return {"plan": subs, "usage": [usage_row("supervisor", u)]}
+        return {"plan": subs, "usage": deps.spend(state["run_id"], [usage_row("supervisor", u)])}
 
     def review_node(state: State) -> dict[str, Any]:
+        deps.check_stop(state["run_id"])
         if not review_plan:
             return {}
         edited = interrupt({"plan": state["plan"], "tier": state["tier"], "clarifying_question": state.get("clarifying_question", "")})
+        deps.check_stop(state["run_id"])
         subs = [str(s).strip() for s in (edited or []) if str(s).strip()] or state["plan"]
         deps.store.update_run(state["run_id"], plan=subs)
         return {"plan": subs}
@@ -131,6 +155,7 @@ def build_graph(
         return tasks(state, state["plan"], 1)
 
     def searcher_node(task: SearchTask) -> dict[str, Any]:
+        deps.check_stop(task["run_id"])
         searcher = Searcher(
             llm=deps.llm_for("searcher"),
             search=deps.search,
@@ -140,8 +165,11 @@ def build_graph(
             name=f"searcher-{task['wave']}.{task['index']}",
             budget=supervisor.TIERS[task["tier"]].budget,
             emit=deps.emit,
+            should_stop=lambda: deps.stopping(task["run_id"]),
         )
         r = searcher.run(task["sub_question"], task["question"])
+        usage = deps.spend(task["run_id"], [usage_row("searcher", r.usage)])
+        deps.check_stop(task["run_id"])
         report = {
             "sub_question": r.sub_question,
             "searcher": r.searcher,
@@ -153,28 +181,30 @@ def build_graph(
             "pages": r.pages,
             "finished": r.finished,
         }
-        return {"reports": [report], "usage": [usage_row("searcher", r.usage)]}
+        return {"reports": [report], "usage": usage}
 
     def gap_node(state: State) -> dict[str, Any]:
+        deps.check_stop(state["run_id"])
         # One follow-up wave at most: once wave 2 has reported, go on to writing.
         if any(r["wave"] == 2 for r in state.get("reports", [])):
             return {"follow_ups": []}
         follow, u = supervisor.gap_check(deps.llm_for("supervisor"), state["restated"], state["plan"], state.get("reports", []))
         deps.notify(state["run_id"], "gap_check", {"follow_ups": follow})
-        return {"follow_ups": follow, "usage": [usage_row("supervisor", u)]}
+        return {"follow_ups": follow, "usage": deps.spend(state["run_id"], [usage_row("supervisor", u)])}
 
     def after_gap(state: State) -> list[Send] | str:
         follow = state.get("follow_ups") or []
         return tasks(state, follow, 2) if follow else "write"
 
     def write_node(state: State) -> dict[str, Any]:
+        deps.check_stop(state["run_id"])
         deps.store.update_run(state["run_id"], status="writing")
         reports = state.get("reports", [])
         findings = [f for r in reports for f in r["findings"]]
         plan_all = state["plan"] + [r["sub_question"] for r in reports if r["wave"] == 2]
         draft = write_report(llm=deps.llm_for("writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings)
         deps.notify(state["run_id"], "draft", {"facts": len(draft.facts), "dropped": len(draft.dropped)})
-        return {"draft": draft_to_dict(draft), "usage": [usage_row("writer", draft.usage)]}
+        return {"draft": draft_to_dict(draft), "usage": deps.spend(state["run_id"], [usage_row("writer", draft.usage)])}
 
     g = StateGraph(State)
     g.add_node("scope", scope_node)

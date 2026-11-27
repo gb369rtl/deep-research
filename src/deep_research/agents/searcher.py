@@ -113,6 +113,7 @@ class Searcher:
         user_urls: set[str] | None = None,
         effort: str | None = "medium",
         emit: Callable[[str, dict[str, Any]], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ):
         self.llm, self.search, self.fetcher, self.store = llm, search, fetcher, store
         self.run_id, self.name, self.budget, self.effort = run_id, name, budget, effort
@@ -121,6 +122,7 @@ class Searcher:
         self.searches = 0
         self.pages: list[dict[str, Any]] = []
         self._emit = emit or (lambda kind, data: None)
+        self._should_stop = should_stop or (lambda: False)
 
     def _event(self, kind: str, **data: Any) -> None:
         payload = {"searcher": self.name, **data}
@@ -187,6 +189,8 @@ class Searcher:
         gaps: list[str] = []
         finished = False
         for turn in range(self.budget.turns):
+            if self._should_stop():  # the run was stopped: no new calls, keep what is stored
+                break
             resp = self.llm.complete(system=system, messages=messages, tools=TOOLS, effort=self.effort)
             usage = usage + resp.usage
             messages.append(resp.message)
@@ -195,6 +199,9 @@ class Searcher:
                 continue
             results: list[ToolResult] = []
             for call in resp.tool_calls:
+                if self._should_stop() and call.name != "finish":
+                    results.append(ToolResult(call.id, call.name, "The run was stopped.", True))
+                    continue
                 if call.name == "finish":
                     findings, rejected = self._validate(call.arguments.get("findings", []))
                     gaps = [str(g) for g in call.arguments.get("gaps", [])]
