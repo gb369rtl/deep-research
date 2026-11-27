@@ -112,6 +112,10 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .sources .meta { color: var(--ink-2); }
 .linkish { background: none; color: var(--ink); border: 0; padding: 0; font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
 .receipt th { width: 11rem; }
+.export { list-style: none; padding: 0; margin: 0; }
+.export li { margin: 4px 0; }
+.export a, .export .linkish { font: 400 13px/20px var(--sans); }
+.print-only, .print-url { display: none; }
 
 .margin { position: sticky; top: 24px; align-self: start; font-size: 14px; line-height: 22px; max-height: calc(100vh - 48px); overflow: auto; }
 .passage { border-top: 1px solid var(--rule); padding-top: 12px; animation: open 160ms ease-out; }
@@ -132,4 +136,28 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 @media (prefers-reduced-motion: reduce) {
   .register tr.new td, .passage { animation: none; }
   .register tr.new td:last-child::after { content: " · new"; color: var(--ink-2); }
+}
+
+/* Print, and the browser's "save as PDF": one column, the text and its sources, no controls. */
+@media print {
+  @page { margin: 18mm 17mm 20mm; }
+  body { background: #fff; font-size: 9.5pt; line-height: 1.45; }
+  .masthead, .outline-col, .margin, .stop, .again, .export, .plan-actions, .detail summary { display: none !important; }
+  .edition, .single, .single.wide { display: block; max-width: none; margin: 0; padding: 0; }
+  .print-only { display: block; }
+  .text { font-size: 11pt; line-height: 1.55; }
+  .text h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 4pt; }
+  .text p { max-width: none; orphans: 3; widows: 3; }
+  .print-meta { font: 400 9pt/1.4 var(--sans); color: var(--ink-2); margin: 0 0 14pt; }
+  h2 { font-size: 13.5pt; line-height: 1.3; margin: 16pt 0 6pt; break-after: avoid; }
+  .text h3 { break-after: avoid; }
+  .s.active { text-decoration: none; }
+  .sigla button { font-size: 7pt; padding: 0 0 0 1pt; }
+  .sources, .errata, .findings { font-size: 9.5pt; }
+  .sources li, .errata li, .findings li, .register tr { break-inside: avoid; }
+  .sources .print-url { display: block; font: 400 8.5pt/1.35 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+  .register { font-size: 8.5pt; }
+  .register td { height: auto; padding: 2pt 4pt; }
+  .ending { font-size: 10pt; }
+  a, .linkish { color: inherit; text-decoration: none; }
 }

@@ -39,6 +39,12 @@
     });
   }
 
+  // ---- export --------------------------------------------------------------
+  document.querySelectorAll("[data-print]").forEach((b) => {
+    b.hidden = false;
+    b.addEventListener("click", () => window.print());
+  });
+
   // ---- stopping ------------------------------------------------------------
   const stopForm = document.getElementById("stop");
   if (stopForm) {

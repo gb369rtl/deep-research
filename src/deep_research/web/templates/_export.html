@@ -1,0 +1,6 @@
+{# Take the report away: Markdown with numbered sources, or the browser's print-to-PDF. #}
+<p class="label">Export</p>
+<ul class="export">
+  <li><a href="/runs/{{ run.id }}/report.md" download>{{ "Markdown, with numbered sources" if run.status == "done" else "What was gathered, as Markdown" }}</a></li>
+  <li><button type="button" class="linkish" data-print hidden>Print, or save as PDF</button></li>
+</ul>
