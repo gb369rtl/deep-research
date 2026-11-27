@@ -34,6 +34,7 @@ create table if not exists runs (
     finished_at  timestamptz
 );
 alter table runs add column if not exists options jsonb;
+
 create table if not exists pages (
     id             bigserial primary key,
     url            text not null,
@@ -49,6 +50,8 @@ create table if not exists pages (
     fetched_at     timestamptz not null default now()
 );
 create unique index if not exists pages_url_hash on pages (url, coalesce(text_hash, status));
+alter table pages add column if not exists source_type text;
+alter table pages add column if not exists source_reason text;
 create table if not exists passages (
     id          bigserial primary key,
     page_id     bigint not null references pages(id),
@@ -195,15 +198,18 @@ class Store:
         with self._conn() as db, db.transaction():
             row = db.execute(
                 """
-                insert into pages (url, final_url, status, content_type, title, text, text_hash, published_date, modified_date, error)
-                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                on conflict (url, coalesce(text_hash, status)) do update set fetched_at = pages.fetched_at
+                insert into pages (url, final_url, status, content_type, title, text, text_hash, published_date, modified_date, error, source_type, source_reason)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                on conflict (url, coalesce(text_hash, status)) do update set
+                    source_type = coalesce(pages.source_type, excluded.source_type),
+                    source_reason = coalesce(pages.source_reason, excluded.source_reason)
                 returning id, (xmax = 0) as inserted
                 """,
                 (
                     result.url, result.final_url, result.status, result.content_type, result.title,
                     result.text if result.ok else None, result.text_hash if result.ok else None,
                     result.published, result.modified, result.error,
+                    result.source_type or None, result.source_reason or None,
                 ),
             ).fetchone()
             page_id = row["id"]
@@ -229,7 +235,7 @@ class Store:
             rows = db.execute(
                 """
                 select p.id, p.page_id, p.ord, p.start_char, p.end_char, p.text,
-                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date
+                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason
                 from passages p join pages g on g.id = p.page_id
                 where p.id = any(%s)
                 """,
@@ -250,7 +256,7 @@ class Store:
             return []
         with self._conn() as db:
             rows = {r["id"]: r for r in db.execute(
-                "select id, url, final_url, content_type, title, text, published_date, modified_date from pages where id = any(%s) and status = 'ok'",
+                "select id, url, final_url, content_type, title, text, published_date, modified_date, source_type, source_reason from pages where id = any(%s) and status = 'ok'",
                 (ids,),
             ).fetchall()}
             for r in rows.values():
@@ -272,7 +278,8 @@ class Store:
         with self._conn() as db:
             return db.execute(
                 """
-                select g.id, g.url, g.title, g.status, g.fetched_at, g.published_date, g.modified_date, r.searcher, r.query
+                select g.id, g.url, g.final_url, g.title, g.status, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason,
+                       r.searcher, r.query
                 from run_pages r join pages g on g.id = r.page_id where r.run_id = %s order by g.id
                 """,
                 (run_id,),

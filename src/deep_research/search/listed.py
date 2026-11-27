@@ -64,5 +64,5 @@ class StoredPages:
             return FetchResult(url, url, "unavailable", error="not one of the pages listed for this run")
         return FetchResult(
             p["url"], p["final_url"], "ok", p.get("content_type") or "", p.get("title") or "", p["text"],
-            p.get("published_date"), p.get("modified_date"),
+            p.get("published_date"), p.get("modified_date"), source_type=p.get("source_type") or "", source_reason=p.get("source_reason") or "",
         )

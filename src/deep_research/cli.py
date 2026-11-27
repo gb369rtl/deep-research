@@ -101,7 +101,10 @@ def cmd_ask(args: argparse.Namespace) -> int:
         return 2
     try:
         options = parse_options(
-            {"sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []}},
+            {
+                "sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []},
+                "prefer": args.prefer or [], "avoid": args.avoid or [],
+            },
             web_search=cfg.web_search,
         )
     except OptionsError as exc:
@@ -221,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--sources", nargs="+", metavar="URL", help="read only these pages (fetched once, robots.txt obeyed); needs no search key")
     ask.add_argument("--allow", nargs="+", metavar="SITE", help="search the web, but read only pages on these sites (who.int, gov.uk, gov)")
     ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")
+    ask.add_argument("--prefer", nargs="+", metavar="TYPE", help="source types to open first: official, research, news, reference, company, blog, forum, unknown")
+    ask.add_argument("--avoid", nargs="+", metavar="TYPE", help="source types a web search does not read")
     roles(ask)
     ask.set_defaults(func=cmd_ask)
     demo = sub.add_parser("demo", help="the web app with scripted models and an invented corpus; no keys needed")

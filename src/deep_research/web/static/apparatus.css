@@ -86,6 +86,12 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 }
 .choices textarea { resize: vertical; font-size: 14px; }
 .choices .hint { margin: 6px 0 0; }
+.choices .types { margin-top: 12px; }
+.choices .types th[scope="row"] { font: 500 14px/20px var(--sans); color: var(--ink); padding: 8px 8px 8px 0; border-bottom-color: var(--hair); }
+.choices .types th[scope="row"] .meta { display: block; font: 400 12px/18px var(--sans); color: var(--ink-2); }
+.choices .types th[scope="col"]:not(:first-child), .choices .types td { text-align: center; width: 4.5rem; vertical-align: middle; }
+.choices .types input { accent-color: var(--ink); width: 18px; height: 18px; margin: 0; }
+@media (max-width: 640px) { .choices .types th[scope="col"]:not(:first-child), .choices .types td { width: 3.4rem; } }
 .form-error[hidden] { display: none; }
 
 /* Stopping a run: a quiet control beside a plain statement of what it keeps. */
@@ -126,6 +132,13 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .s.active { text-decoration: underline 1px var(--sigla); text-underline-offset: 4px; }
 .sigla button { font: 600 11px/1 var(--sans); color: var(--sigla); background: none; border: 0; padding: 0 1px 0 2px; cursor: pointer; vertical-align: super; }
 .sigla button[aria-pressed="true"] { text-decoration: underline; }
+/* The source type beside each mark: small, grey, never a colour code. */
+.sigla { white-space: nowrap; }
+.sigla .kind { font: 500 10px/1 var(--sans); color: var(--ink-2); vertical-align: super; margin: 0 3px 0 1px; cursor: help; }
+.text .hint { font: 400 14px/22px var(--sans); }
+.type { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }
+.type .kind-name { color: var(--ink); font-weight: 500; }
+.passage .type { margin: -6px 0 10px; }
 .text h3 { font: 600 16px/24px var(--sans); margin: 24px 0 8px; }
 .ending { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); padding: 12px 0 4px; margin: 16px 0 8px; font: 400 16px/26px var(--sans); }
 .ending p { margin: 0 0 10px; }
@@ -184,6 +197,7 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
   .text h3 { break-after: avoid; }
   .s.active { text-decoration: none; }
   .sigla button { font-size: 7pt; padding: 0 0 0 1pt; }
+  .sigla .kind { font-size: 6pt; }
   .sources, .errata, .findings { font-size: 9.5pt; }
   .sources li, .errata li, .findings li, .register tr { break-inside: avoid; }
   .sources .print-url { display: block; font: 400 8.5pt/1.35 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }

@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import labels
 from .options import RunOptions
 
 _SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
@@ -64,10 +65,14 @@ def _source_line(n: int, pid: int, p: dict[str, Any]) -> str:
 
 
 def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]]) -> list[str]:
-    out = ["## Sources", ""]
+    out = ["## Sources", "", "Source types come from simple rules on each address and page, not from a model: a guide, not a verdict.", ""]
     for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
         p = passages.get(pid)
-        out.append(_source_line(n, pid, p) if p else f"{n}. Passage {pid} (no longer in the store).")
+        if p is None:
+            out.append(f"{n}. Passage {pid} (no longer in the store).")
+            continue
+        kind = labels.of(p)
+        out += [_source_line(n, pid, p), f"{' ' * (len(str(n)) + 2)}Type: {kind.name} ({esc(kind.reason)})."]
     return out + [""]
 
 

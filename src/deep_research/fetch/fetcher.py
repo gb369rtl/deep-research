@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..labels import PageSignals, label, page_signals
 from .robots import RobotsCache
 
 USER_AGENT = "deep-research-bot/0.1 (research agent; obeys robots.txt)"
@@ -34,6 +35,8 @@ class FetchResult:
     published: str | None = None
     modified: str | None = None
     error: str = ""
+    source_type: str = ""  # see labels.py: a rule on the address and the page, never a model
+    source_reason: str = ""
 
     @property
     def ok(self) -> bool:
@@ -107,6 +110,7 @@ def extract(url: str, final_url: str, content_type: str, body: bytes) -> FetchRe
     html = body.decode("utf-8", errors="replace")
     if content_type == "text/plain":
         return _finish(url, final_url, content_type, "", html.strip(), None, None)
+    signals = page_signals(html)
 
     import trafilatura
     from htmldate import find_date
@@ -121,7 +125,7 @@ def extract(url: str, final_url: str, content_type: str, body: bytes) -> FetchRe
     low = text.lower()
     if len(text) < MIN_TEXT_CHARS and (any(h in low for h in LOGIN_HINTS) or 'type="password"' in html.lower()):
         return FetchResult(url, final_url, "needs_login", content_type, title)
-    return _finish(url, final_url, content_type, title, text, published, None if modified == published else modified)
+    return _finish(url, final_url, content_type, title, text, published, None if modified == published else modified, signals)
 
 
 def _from_pdf(url: str, final_url: str, body: bytes) -> FetchResult:
@@ -136,7 +140,8 @@ def _from_pdf(url: str, final_url: str, body: bytes) -> FetchResult:
     return _finish(url, final_url, "application/pdf", title, text.strip(), None, None)
 
 
-def _finish(url, final_url, ctype, title, text, published, modified) -> FetchResult:
+def _finish(url, final_url, ctype, title, text, published, modified, signals: PageSignals | None = None) -> FetchResult:
     if len(text) < MIN_TEXT_CHARS:
         return FetchResult(url, final_url, "not_text", ctype, title, text, error="too little readable text")
-    return FetchResult(url, final_url, "ok", ctype, title.strip(), text, published, modified)
+    kind = label(final_url, signals)
+    return FetchResult(url, final_url, "ok", ctype, title.strip(), text, published, modified, source_type=kind.kind, source_reason=kind.reason)
