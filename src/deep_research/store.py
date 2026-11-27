@@ -52,6 +52,7 @@ create table if not exists pages (
 create unique index if not exists pages_url_hash on pages (url, coalesce(text_hash, status));
 alter table pages add column if not exists source_type text;
 alter table pages add column if not exists source_reason text;
+alter table pages add column if not exists canonical_url text;
 create table if not exists passages (
     id          bigserial primary key,
     page_id     bigint not null references pages(id),
@@ -212,8 +213,8 @@ class Store:
         with self._conn() as db, db.transaction():
             row = db.execute(
                 """
-                insert into pages (url, final_url, status, content_type, title, text, text_hash, published_date, modified_date, error, source_type, source_reason)
-                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                insert into pages (url, final_url, status, content_type, title, text, text_hash, published_date, modified_date, error, source_type, source_reason, canonical_url)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 on conflict (url, coalesce(text_hash, status)) do update set
                     source_type = coalesce(pages.source_type, excluded.source_type),
                     source_reason = coalesce(pages.source_reason, excluded.source_reason)
@@ -223,7 +224,7 @@ class Store:
                     result.url, result.final_url, result.status, result.content_type, result.title,
                     result.text if result.ok else None, result.text_hash if result.ok else None,
                     result.published, result.modified, result.error,
-                    result.source_type or None, result.source_reason or None,
+                    result.source_type or None, result.source_reason or None, result.canonical,
                 ),
             ).fetchone()
             page_id = row["id"]
@@ -249,7 +250,7 @@ class Store:
             rows = db.execute(
                 """
                 select p.id, p.page_id, p.ord, p.start_char, p.end_char, p.text,
-                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason
+                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason, g.canonical_url
                 from passages p join pages g on g.id = p.page_id
                 where p.id = any(%s)
                 """,
@@ -276,6 +277,17 @@ class Store:
             for r in rows.values():
                 r["passages"] = [p["text"] for p in db.execute("select text from passages where page_id = %s order by ord", (r["id"],)).fetchall()]
         return [rows[i] for i in ids if i in rows]
+
+    def run_page_texts(self, run_id: str) -> list[dict[str, Any]]:
+        """The pages a run read and stored, with their text, dates and canonical address, in the order they were first stored."""
+        with self._conn() as db:
+            return db.execute(
+                """
+                select g.id, g.url, g.final_url, g.title, g.text, g.text_hash, g.published_date, g.canonical_url, g.fetched_at
+                from run_pages r join pages g on g.id = r.page_id where r.run_id = %s and g.status = 'ok' order by g.id
+                """,
+                (run_id,),
+            ).fetchall()
 
     def passages_of_page(self, page_id: int) -> list[int]:
         with self._conn() as db:

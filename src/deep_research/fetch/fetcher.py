@@ -11,7 +11,7 @@ import io
 import threading
 import time
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -37,6 +37,7 @@ class FetchResult:
     error: str = ""
     source_type: str = ""  # see labels.py: a rule on the address and the page, never a model
     source_reason: str = ""
+    canonical: str | None = None  # the address the page names as its original (<link rel="canonical">)
 
     @property
     def ok(self) -> bool:
@@ -144,4 +145,7 @@ def _finish(url, final_url, ctype, title, text, published, modified, signals: Pa
     if len(text) < MIN_TEXT_CHARS:
         return FetchResult(url, final_url, "not_text", ctype, title, text, error="too little readable text")
     kind = label(final_url, signals)
-    return FetchResult(url, final_url, "ok", ctype, title.strip(), text, published, modified, source_type=kind.kind, source_reason=kind.reason)
+    return FetchResult(
+        url, final_url, "ok", ctype, title.strip(), text, published, modified,
+        source_type=kind.kind, source_reason=kind.reason, canonical=urljoin(final_url, signals.canonical) if signals and signals.canonical else None,
+    )

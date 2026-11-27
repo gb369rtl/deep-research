@@ -26,6 +26,7 @@ from langgraph.types import Command, Send, interrupt
 from .agents import supervisor
 from .agents.searcher import Searcher
 from .agents.writer import Draft, write_report
+from .copies import merge_copies, remap_findings
 from .costs import Meter, MeteredLLM, RunStopped
 from .fetch.fetcher import Fetcher
 from .llm import LLM, Usage
@@ -286,15 +287,20 @@ def build_graph(
         deps.check_stop(state["run_id"])
         deps.store.update_run(state["run_id"], status="writing")
         reports = state.get("reports", [])
-        findings = [f for r in reports if not r.get("against") for f in r["findings"]]
-        opposing = [f for r in reports if r.get("against") for f in r["findings"]]
+        # Syndicated copies count once: findings citing a copy now cite the original's passages.
+        remap, copies = merge_copies(deps.store, state["run_id"])
+        findings = remap_findings([f for r in reports if not r.get("against") for f in r["findings"]], remap)
+        opposing = remap_findings([f for r in reports if r.get("against") for f in r["findings"]], remap)
+        if copies:
+            deps.notify(state["run_id"], "copies", {"originals": len(copies), "copies": sum(len(c["copies"]) for c in copies)})
         plan_all = state["plan"] + [r["sub_question"] for r in reports if r["wave"] == 2]
         draft = write_report(
             llm=deps.model(state["run_id"], "writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings,
             against=opposing, against_question=against_question(state) or None,
         )
         deps.notify(state["run_id"], "draft", {"facts": len(draft.facts), "dropped": len(draft.dropped)})
-        return {"draft": draft_to_dict(draft), "usage": deps.spend(state["run_id"], [usage_row("writer", draft.usage)])}
+        done = draft_to_dict(draft) | {"copies": copies, "remapped": {str(k): v for k, v in remap.items()}}
+        return {"draft": done, "usage": deps.spend(state["run_id"], [usage_row("writer", draft.usage)])}
 
     g = StateGraph(State)
     g.add_node("scope", scope_node)

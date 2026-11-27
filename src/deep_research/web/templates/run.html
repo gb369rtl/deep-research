@@ -313,7 +313,9 @@
       <p class="hint">Each source is labelled by type from simple rules on its address and page, not by a model. The labels are a guide to what kind of source it is, not a verdict on whether it is right.</p>
       <ol class="sources">
         {% for src in sources %}
-        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}<span class="print-url">{{ src.url }}</span></li>
+        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}
+          {%- if src.copies %}<span class="type copies">Also found at {% for c in src.copies.copies %}<span class="addr">{{ c.url }}</span>{% if not loop.last %}, {% endif %}{% endfor %}, with the same text; cited here because {{ src.copies.why }}.</span>{% endif %}
+          {%- if src.names_original %}<span class="type copies">This page names <span class="addr">{{ src.names_original }}</span> as its original, which this run did not read.</span>{% endif %}<span class="print-url">{{ src.url }}</span></li>
         {% endfor %}
       </ol>
     </section>
@@ -329,6 +331,7 @@
           <tr><th>Released</th><td>{{ chk.released.facts }} facts, all supported by their cited passages; {{ chk.removed }} removed after {{ chk.rounds }} repair rounds</td></tr>
           {% endif %}
           <tr><th>Read</th><td>{{ options.describe() | replace("the web", "the demo corpus" if settings.mode == "demo" else "the web") }}{% if options.types_rule() %}; {{ options.types_rule() }}{% endif %}</td></tr>
+          {% if report.copies %}<tr><th>Copies</th><td>{% set n = report.copies | sum(attribute="copies", start=[]) | length %}{{ n }} {{ "page was a copy" if n == 1 else "pages were copies" }} of another page's text; the report cites the original</td></tr>{% endif %}
           {% if source_mix %}<tr><th>Sources cited</th><td>{% for kind, n in source_mix %}{{ n }} {{ kind_names[kind] }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
           {% if pages_unread %}<tr><th>Could not read</th><td><ul class="unread">{% for p in pages_unread %}<li><span class="addr">{{ p.url }}</span> <span class="meta">{{ p.status | replace("_", " ") }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
           {% if settings.mode == "demo" %}

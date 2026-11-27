@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from . import __version__, labels
 from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
 from .config import ROLE_LABELS
+from .copies import same_address
 from .costs import estimate, unpriced
 from .export import ending, filename, gathered_markdown, money, number_citations, number_findings, report_markdown
 from .options import MAX_URLS, OptionsError, RunOptions, parse_options
@@ -150,12 +151,17 @@ def create_app(service: ResearchService) -> FastAPI:
         numbers = number_citations(report)
         passages = store.passages(numbers) if numbers else {}
         sources = []
+        copies = {c["page_id"]: c for c in report.get("copies", [])}
         for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
             p = passages.get(pid)
             if p:
+                canonical = p.get("canonical_url")
                 sources.append({
                     "n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc,
                     "fetched": p["fetched_at"], "published": p["published_date"], "label": labels.of(p), "page_id": p["page_id"],
+                    "copies": copies.get(p["page_id"]),
+                    # A page that names another address as its original, when that original was not read.
+                    "names_original": canonical if canonical and not (same_address(canonical, p["url"]) or same_address(canonical, p["final_url"])) and not copies.get(p["page_id"]) else None,
                 })
         # One label per source page, counted once however many of its passages are cited.
         source_mix = labels.mix(list({s["page_id"]: s["label"] for s in sources}.values()))
