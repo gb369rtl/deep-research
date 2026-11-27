@@ -1,15 +1,53 @@
-# PostgreSQL for deep-research: `docker compose up -d`, then
+# deep-research: `docker compose up --build`, then open http://127.0.0.1:8000/
+#
+# With no search key and no model key set, the app starts the demo: an invented
+# corpus served inside the container and scripted models, so the first run works.
+# For real research, set a search key and a model key in the shell or in .env
+# (see .env.example) and run it again. Ports bind to localhost only: there is no login.
+#
+# PostgreSQL alone, for `uv run deep-research serve`: `docker compose up -d postgres`, then
 # DEEP_RESEARCH_DSN=postgresql://postgres:research@127.0.0.1:5432/research
+name: deep-research
+
 services:
+  app:
+    build: .
+    image: deep-research:dev
+    ports:
+      - "127.0.0.1:${DEEP_RESEARCH_PORT:-8000}:8000"
+    environment:
+      DEEP_RESEARCH_DSN: postgresql://postgres:research@postgres:5432/research
+      DEEP_RESEARCH_SEARCH: ${DEEP_RESEARCH_SEARCH:-tavily}
+      DEEP_RESEARCH_SUPERVISOR: ${DEEP_RESEARCH_SUPERVISOR:-}
+      DEEP_RESEARCH_SEARCHER: ${DEEP_RESEARCH_SEARCHER:-}
+      DEEP_RESEARCH_WRITER: ${DEEP_RESEARCH_WRITER:-}
+      DEEP_RESEARCH_CHECKER: ${DEEP_RESEARCH_CHECKER:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:19-alpine
     environment:
       POSTGRES_PASSWORD: research
       POSTGRES_DB: research
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DEEP_RESEARCH_PG_PORT:-5432}:5432"
     volumes:
       # Postgres 18 and later keep their data in a versioned folder under here.
       - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d research"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:
