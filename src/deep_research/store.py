@@ -115,7 +115,8 @@ class Store:
             db.execute(SCHEMA)
 
     def _conn(self) -> psycopg.Connection:
-        return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
+        # Times are shown and exported as UTC, whatever the server's own time zone is.
+        return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True, options="-c TimeZone=UTC")
 
     def ping(self) -> bool:
         """True when the database answers; the health check uses it."""

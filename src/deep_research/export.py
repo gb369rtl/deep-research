@@ -1,0 +1,179 @@
+"""A run as Markdown: the finished report, or what a stopped or failed run had gathered.
+
+Citations are numbered by first appearance, exactly as on the run page, and
+each number is listed under Sources with the page's address, fetch time and
+published date, so the file stands on its own.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+_SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
+
+
+def number_citations(report: dict[str, Any]) -> dict[int, int]:
+    """Number each cited passage by its first appearance in the report."""
+    numbers: dict[int, int] = {}
+    for s in report.get("sentences", []):
+        for pid in s.get("passage_ids", []):
+            numbers.setdefault(pid, len(numbers) + 1)
+    for d in report.get("disagreements", []):
+        for p in d.get("positions", []):
+            for pid in p["passage_ids"]:
+                numbers.setdefault(pid, len(numbers) + 1)
+    return numbers
+
+
+def number_findings(findings: list[dict[str, Any]]) -> dict[int, int]:
+    numbers: dict[int, int] = {}
+    for f in findings:
+        for pid in f["passage_ids"]:
+            numbers.setdefault(pid, len(numbers) + 1)
+    return numbers
+
+
+def esc(text: str) -> str:
+    """Escape what Markdown would read as markup, so page and model text stays text."""
+    return _SPECIAL.sub(r"\\\1", " ".join(str(text).split()))
+
+
+def _url(url: str) -> str:
+    return url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+
+def _when(at: datetime | None) -> str:
+    return f"{at:%Y-%m-%d %H:%M} UTC" if at else ""
+
+
+def _marks(pids: list[int], numbers: dict[int, int]) -> str:
+    return "".join(f"[{numbers[pid]}]" for pid in pids if pid in numbers)
+
+
+def _source_line(n: int, pid: int, p: dict[str, Any]) -> str:
+    title = esc(p.get("title") or p["url"])
+    bits = [urlsplit(p["url"]).netloc, f"fetched {_when(p.get('fetched_at'))}" if p.get("fetched_at") else ""]
+    if p.get("published_date"):
+        bits.append(f"published {p['published_date']}")
+    return f"{n}. [{title}]({_url(p['url'])}) — {'; '.join(b for b in bits if b)}. Passage {pid}."
+
+
+def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]]) -> list[str]:
+    out = ["## Sources", ""]
+    for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
+        p = passages.get(pid)
+        out.append(_source_line(n, pid, p) if p else f"{n}. Passage {pid} (no longer in the store).")
+    return out + [""]
+
+
+def _made_with(settings: dict[str, Any]) -> str:
+    if settings.get("mode") == "demo":
+        return "Made with the demo: an invented corpus and scripted models. It shows how the pipeline works; it is not research."
+    models = settings.get("models") or {}
+    if not models:
+        return ""
+    roles = "; ".join(f"{role} {spec}" for role, spec in models.items())
+    return f"Search: {settings.get('search', 'unknown')}. Models: {roles}."
+
+
+def _cost(run: dict[str, Any]) -> str:
+    cost = run.get("cost_usd")
+    if cost is None:
+        return "not known"
+    return "<$0.01" if 0 < cost < 0.01 else f"${cost:.2f}"
+
+
+def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) -> str:
+    """A finished report: its sections with numbered citations, what was not confirmed, the sources and the receipt."""
+    report = run["report"]
+    numbers = number_citations(report)
+    settings = run.get("settings") or {}
+    out = [f"# {esc(report.get('title') or run['question'])}", ""]
+    out += [f"> Question: {esc(run['question'])}", ">"]
+    out += [f"> Researched {_when(run.get('started_at'))} with deep-research. Every fact cites a stored passage and was checked against it."]
+    if settings.get("mode") == "demo":
+        out += [">", f"> {_made_with(settings)}"]
+    out.append("")
+
+    sections: dict[str, list[dict[str, Any]]] = {}
+    for s in report.get("sentences", []):
+        sections.setdefault(s["section"], []).append(s)
+    for heading, sentences in sections.items():
+        out += [f"## {esc(heading)}", ""]
+        out += [" ".join(esc(s["text"]) + _marks(s.get("passage_ids", []), numbers) for s in sentences), ""]
+    if not sections:
+        out += ["No sentence survived the check; see Not confirmed.", ""]
+
+    if report.get("disagreements"):
+        out += ["## Where sources disagree", ""]
+        for d in report["disagreements"]:
+            sides = " By contrast, ".join(esc(p["claim"]) + _marks(p["passage_ids"], numbers) for p in d["positions"])
+            out.append(f"- **{esc(d['topic'])}.** {sides}")
+        out.append("")
+
+    out += ["## Not confirmed", ""]
+    if report.get("not_found"):
+        out += ["Searched for, not found:", ""] + [f"- {esc(x)}" for x in report["not_found"]] + [""]
+    if report.get("could_not_confirm"):
+        out += ["Found, but the cited passage did not support it:", ""]
+        out += [f"- ~~{esc(c['text'])}~~ ({esc(c.get('reason') or c.get('why') or '')})" for c in report["could_not_confirm"]] + [""]
+    if not report.get("not_found") and not report.get("could_not_confirm"):
+        out += ["Nothing: every planned point was found, and every sentence passed its check.", ""]
+
+    out += _sources(numbers, passages)
+
+    out += ["## How this was made", ""]
+    plan = report.get("plan") or []
+    out.append(f"- Question judged {report.get('tier') or 'unknown'}; {len(plan)} sub-questions, {len(report.get('searchers') or [])} searchers.")
+    check = report.get("check") or {}
+    if check.get("first_round"):
+        f, r = check["first_round"], check["released"]
+        out.append(f"- First draft: {f['supported']} of {f['facts']} facts fully supported, {f['partial']} partly, {f['unsupported']} not.")
+        out.append(f"- Released: {r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds.")
+    made = _made_with(settings)
+    if made and settings.get("mode") != "demo":
+        out.append(f"- {made}")
+    out.append(f"- Cost: {_cost(run)}.")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def gathered_markdown(
+    run: dict[str, Any], findings: list[dict[str, Any]], pages: list[dict[str, Any]], passages: dict[int, dict[str, Any]], ending: str
+) -> str:
+    """What a stopped or failed run had gathered: its unchecked findings, the passages they cite and the pages read."""
+    numbers = number_findings(findings)
+    out = [f"# {esc(run['question'])}", "", f"> {esc(ending)}", ">"]
+    out += ["> No report was written. These are the searchers' findings, which have not been through the citation check."]
+    made = _made_with(run.get("settings") or {})
+    if made and (run.get("settings") or {}).get("mode") == "demo":
+        out += [">", f"> {made}"]
+    out.append("")
+
+    out += ["## Findings so far", ""]
+    by_question: dict[str, list[dict[str, Any]]] = {}
+    for f in findings:
+        by_question.setdefault(f["sub_question"], []).append(f)
+    for sub_question, items in by_question.items():
+        out += [f"### {esc(sub_question)}", ""] + [f"- {esc(f['claim'])}{_marks(f['passage_ids'], numbers)}" for f in items] + [""]
+    if not by_question:
+        out += ["None: no searcher had finished.", ""]
+
+    if numbers:
+        out += _sources(numbers, passages)
+    read = [p for p in pages if p["status"] == "ok"]
+    out += ["## Pages read", ""]
+    out += [f"- [{esc(p.get('title') or p['url'])}]({_url(p['url'])}) — fetched {_when(p.get('fetched_at'))}" for p in read] or ["None."]
+    unread = len(pages) - len(read)
+    if unread:
+        out += ["", f"{unread} more {'address was' if unread == 1 else 'addresses were'} tried and could not be read."]
+    out += ["", f"Cost so far: {_cost(run)}."]
+    return "\n".join(out).rstrip() + "\n"
+
+
+def filename(run: dict[str, Any]) -> str:
+    title = (run.get("report") or {}).get("title") or run["question"]
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].rstrip("-") or "report"
+    return f"{slug}-{run['id']}.md"

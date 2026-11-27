@@ -84,9 +84,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_ask(args: argparse.Namespace) -> int:
     import psycopg
 
-    from .agents.writer import Draft, Sentence, to_markdown
     from .checking import build_research_graph
     from .config import live_config
+    from .export import number_citations, report_markdown
     from .graph import resume, start
     from .service import deps_from_env
 
@@ -101,17 +101,16 @@ def cmd_ask(args: argparse.Namespace) -> int:
         return _database_down(exc)
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
     graph = build_research_graph(deps, review_plan=not args.yes)
-    run_id, result = start(graph, deps, args.question)
+    run_id, result = start(graph, deps, args.question, settings=cfg.public())
     if "__interrupt__" in result:
         proposed = result["__interrupt__"][0].value["plan"]
         print("Proposed plan:", *[f"  {i}. {q}" for i, q in enumerate(proposed, 1)], sep="\n", file=sys.stderr)
         answer = input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
         resume(graph, deps, run_id, [q.strip() for q in answer.split("|")] if answer else None)
-    report = deps.store.run(run_id)["report"]
-    draft = Draft(report["title"], [Sentence(**{k: s[k] for k in ("section", "order", "text", "kind", "claim", "passage_ids")}) for s in report["sentences"]], report["disagreements"], report["not_found"])
-    rows = deps.store.passages(pid for s in draft.sentences for pid in s.passage_ids)
-    print(to_markdown(draft, rows, report["could_not_confirm"]))
-    print(f"Run {run_id}; cost {deps.store.run(run_id)['cost_usd']}", file=sys.stderr)
+    run = deps.store.run(run_id)
+    # The same Markdown as the web page's export, so the terminal and the download agree.
+    print(report_markdown(run, deps.store.passages(number_citations(run["report"]))))
+    print(f"Run {run_id}; cost {run['cost_usd']}", file=sys.stderr)
     return 0
 
 
