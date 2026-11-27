@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ run.question }} · deep research{% endblock %}
 {% block body %}
+{# The word joiner keeps a mark on the line of the word it follows. #}
 {% macro mark(pid, sentence=none) -%}
-<sup class="sigla"><button type="button" data-passage="{{ pid }}"{% if sentence is not none %} data-sentence="{{ sentence }}"{% endif %} aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button>{% if pid in kind_of %}<span class="kind" title="{{ kind_of[pid].name }}: {{ kind_of[pid].reason }}">{{ kind_of[pid].short }}</span>{% endif %}</sup>
+&#8288;<sup class="sigla"><button type="button" data-passage="{{ pid }}"{% if sentence is not none %} data-sentence="{{ sentence }}"{% endif %} aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button>{% if pid in kind_of %}<span class="kind" title="{{ kind_of[pid].name }}: {{ kind_of[pid].reason }}">{{ kind_of[pid].short }}</span>{% endif %}</sup>
 {%- endmacro %}
 {% macro type_line(lab) -%}
 <span class="type"><span class="kind-name">{{ lab.name }}</span>: {{ lab.reason }}</span>
@@ -68,6 +69,16 @@
           {% endif %}
         </div>
       </fieldset>
+    </section>
+
+    <section aria-labelledby="h-contested" class="choices" id="contested-choice">
+      <h2 id="h-contested">Evidence against</h2>
+      <label class="choice"><input type="checkbox" id="contested"{% if options.is_contested %} checked{% endif %}> Look for the strongest evidence against the likely answer</label>
+      <p class="hint sub">{% if options.judged %}The supervisor judged this question contested: informed sources may disagree on the answer.{% else %}The supervisor did not judge this question contested. Tick this if you know the answer is disputed.{% endif %} When ticked, one more searcher looks for evidence against, and the report has a section for it, even when it finds nothing.</p>
+      <div class="sub" id="against-line"{% if not options.is_contested %} hidden{% endif %}>
+        <label for="against">That searcher's sub-question</label>
+        <input id="against" type="text" value="{{ options.against }}">
+      </div>
     </section>
 
     <section aria-labelledby="h-types" class="choices" id="types">
@@ -203,6 +214,7 @@
     <p class="label">Contents</p>
     <ol class="toc">
       {% for heading, _ in sections %}<li><a href="#sec-{{ loop.index }}">{{ heading }}</a></li>{% endfor %}
+      {% if report.contested %}<li><a href="#against">Evidence against</a></li>{% endif %}
       {% if report.disagreements %}<li><a href="#disagree">Where sources disagree</a></li>{% endif %}
       <li><a href="#errata">Not confirmed</a></li>
       <li><a href="#sources">Sources</a></li>
@@ -229,6 +241,27 @@
       </p>
     </section>
     {% endfor %}
+
+    {% if report.contested %}
+    <section id="against" class="against">
+      <h2>Evidence against</h2>
+      <p class="hint">{% if report.contested_by == "you" %}You marked this question contested{% else %}The supervisor judged this question contested{% endif %}, so one searcher looked for the strongest evidence against the main finding: “{{ report.against_question }}”. What it found went through the same check as every other sentence.</p>
+      {% if against %}
+      <p>
+        {%- for s in against -%}
+          {%- if s.kind == "fact" -%}
+            <span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{{ s.text }}</span>
+            {%- for pid in s.passage_ids -%}{{ mark(pid, s.index) }}{%- endfor %}
+          {% else -%}
+            <span class="s framing">{{ s.text }}</span>
+          {% endif -%}
+        {%- endfor -%}
+      </p>
+      {% else %}
+      <p class="none">Nothing found argues against the main finding: no passage that this run read and checked says otherwise.{% if report.against_gaps %} The searcher reported: {{ report.against_gaps | join("; ") }}.{% endif %}</p>
+      {% endif %}
+    </section>
+    {% endif %}
 
     {% if report.disagreements %}
     <section id="disagree">

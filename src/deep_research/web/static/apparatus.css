@@ -146,6 +146,7 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .findings li { margin-bottom: 8px; max-width: 66ch; }
 .again { margin-top: 20px; }
 .errata ul { padding-left: 20px; }
+.against .none { color: var(--ink-2); }
 .errata .struck { text-decoration: line-through; text-decoration-color: var(--rule); }
 .errata .why { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }
 .sources { font: 400 14px/22px var(--sans); padding-left: 24px; }

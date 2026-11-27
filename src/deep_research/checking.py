@@ -16,6 +16,7 @@ from langgraph.graph import END, StateGraph
 
 from .agents.checker import check_all, repair
 from .graph import Deps, RunStopped, State, usage_row
+from .options import RunOptions
 
 MAX_CITATIONS = 3
 
@@ -149,6 +150,7 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         deps.check_stop(run_id)
         by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
+        opts = RunOptions.from_dict(state.get("options"))
         report = {
             "question": state["question"],
             "restated": state.get("restated"),
@@ -161,7 +163,16 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "could_not_confirm": draft.get("could_not_confirm", []),
             "dropped_without_citation": draft.get("dropped", []),
             "check": draft.get("check"),
-            "searchers": [{k: r[k] for k in ("sub_question", "searcher", "wave", "searches_used", "finished")} | {"pages": len(r["pages"]), "findings": len(r["findings"])} for r in state.get("reports", [])],
+            "searchers": [
+                {k: r[k] for k in ("sub_question", "searcher", "wave", "searches_used", "finished")}
+                | {"pages": len(r["pages"]), "findings": len(r["findings"]), "against": r.get("against", False)}
+                for r in state.get("reports", [])
+            ],
+            # Whether the run looked for evidence against its main finding, who decided, and what that searcher could not find.
+            "contested": bool(draft.get("against_question")),
+            "contested_by": "you" if opts.contested is True and not opts.judged else "supervisor",
+            "against_question": draft.get("against_question"),
+            "against_gaps": [g for r in state.get("reports", []) if r.get("against") for g in r["gaps"]],
         }
         deps.store.update_run(run_id, report=report, usage=by_role, cost_usd=total, status="done")
         deps.notify(run_id, "done", {"cost_usd": total})

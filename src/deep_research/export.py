@@ -107,12 +107,22 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
 
     sections: dict[str, list[dict[str, Any]]] = {}
     for s in report.get("sentences", []):
-        sections.setdefault(s["section"], []).append(s)
+        if s.get("part") != "against":
+            sections.setdefault(s["section"], []).append(s)
     for heading, sentences in sections.items():
         out += [f"## {esc(heading)}", ""]
         out += [" ".join(esc(s["text"]) + _marks(s.get("passage_ids", []), numbers) for s in sentences), ""]
     if not sections:
         out += ["No sentence survived the check; see Not confirmed.", ""]
+
+    if report.get("contested"):
+        who = "You marked this question contested" if report.get("contested_by") == "you" else "The supervisor judged this question contested"
+        out += ["## Evidence against", "", f"{who}, so one searcher looked for the strongest evidence against the main finding: {esc(report.get('against_question') or '')}", ""]
+        against = [s for s in report.get("sentences", []) if s.get("part") == "against"]
+        if against:
+            out += [" ".join(esc(s["text"]) + _marks(s.get("passage_ids", []), numbers) for s in against), ""]
+        else:
+            out += ["Nothing found argues against the main finding: no passage that this run read and checked says otherwise.", ""]
 
     if report.get("disagreements"):
         out += ["## Where sources disagree", ""]

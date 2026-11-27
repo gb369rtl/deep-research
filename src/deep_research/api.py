@@ -55,13 +55,21 @@ class PlanBody(BaseModel):
     sources: SourcesBody | None = None
     prefer: list[str] = []  # source types (official, research, news, reference, company, blog, forum, unknown)
     avoid: list[str] = []
+    contested: bool | None = None  # look for evidence against the likely answer; None follows the supervisor
+    against: str | None = None  # that searcher's sub-question; empty keeps the supervisor's
 
 
 def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """The report's own sections; what argues against the main finding has its own place (`_against`)."""
     out: dict[str, list[dict[str, Any]]] = {}
     for i, s in enumerate(report.get("sentences", [])):
-        out.setdefault(s["section"], []).append({**s, "index": i})
+        if s.get("part") != "against":
+            out.setdefault(s["section"], []).append({**s, "index": i})
     return list(out.items())
+
+
+def _against(report: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{**s, "index": i} for i, s in enumerate(report.get("sentences", [])) if s.get("part") == "against"]
 
 
 def money(value: float | None) -> str:
@@ -150,7 +158,7 @@ def create_app(service: ResearchService) -> FastAPI:
         events = store.events(run_id)
         options = RunOptions.from_dict(run.get("options"))
         context = {
-            "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
+            "run": run, "report": report, "sections": _sections(report), "against": _against(report), "numbers": numbers, "sources": sources,
             "kind_of": {pid: labels.of(p) for pid, p in passages.items()}, "source_mix": source_mix,
             "register": [e for e in events if e["kind"] in ("fetch", "search")],
             "failure": next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {}),
@@ -194,7 +202,7 @@ def create_app(service: ResearchService) -> FastAPI:
         if not plan:
             raise HTTPException(400, "The plan needs at least one sub-question.")
         try:
-            options = parse_options(body.model_dump(exclude_none=True), web_search=service.config.web_search)
+            options = parse_options(body.model_dump(exclude_none=True), web_search=service.config.web_search, judged=RunOptions.from_dict(run.get("options")))
         except OptionsError as exc:
             raise HTTPException(400, str(exc)) from None
         service.approve(run_id, plan, options)

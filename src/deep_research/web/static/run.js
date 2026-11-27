@@ -40,6 +40,9 @@
     const examples = field("use-examples");
     if (examples) examples.addEventListener("click", () => { field("urls").value = examples.dataset.urls.split(" ").join("\n"); });
 
+    const contested = field("contested");
+    if (contested) contested.addEventListener("change", () => { field("against-line").hidden = !contested.checked; });
+
     const error = field("plan-error");
     field("start").addEventListener("click", async (e) => {
       const items = [...plan.querySelectorAll(".text")].map((t) => t.textContent.trim()).filter(Boolean);
@@ -51,6 +54,8 @@
         sources: { mode: mode ? mode.value : null, urls: split("urls", /\n/), allow: split("allow", /[\n,]/), deny: split("deny", /[\n,]/) },
         prefer: typed("prefer"),
         avoid: typed("avoid"),
+        contested: contested ? contested.checked : null,
+        against: field("against") ? field("against").value.trim() : "",
       };
       e.target.disabled = true;
       error.hidden = true;
