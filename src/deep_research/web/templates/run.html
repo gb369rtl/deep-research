@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ run.question }} · deep research{% endblock %}
 {% block body %}
+{% macro stop_control() -%}
+<form class="stop" id="stop" method="post" action="/runs/{{ run.id }}/stop">
+  <button type="submit" class="quiet"{% if stop_requested %} disabled{% endif %}>{{ "Stopping…" if stop_requested else "Stop the run" }}</button>
+  <span class="hint">What has been read so far is kept. A stopped run cannot be resumed.</span>
+</form>
+{%- endmacro %}
 <div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}">
 
 {% if run.status in ("planning", "awaiting_plan") %}
@@ -8,6 +14,7 @@
   <h1 class="question">{{ run.question }}</h1>
   {% if run.status == "planning" %}
     <p class="status-line" id="status">Planning: choosing how much research the question needs and splitting it into sub-questions.</p>
+    {{ stop_control() }}
   {% else %}
     <section aria-labelledby="h-plan">
       <h2 id="h-plan">Plan</h2>
@@ -29,6 +36,7 @@
         <button type="button" id="add" class="quiet">Add a sub-question</button>
         <button type="button" id="start">Start the search</button>
       </p>
+      {{ stop_control() }}
     </section>
   {% endif %}
 </main>
@@ -36,32 +44,97 @@
 {% elif not finished %}
 <main class="single wide">
   <h1 class="question">{{ run.question }}</h1>
-  <p class="status-line" id="status">{{ run.status | replace("_", " ") | capitalize }}.</p>
+  <p class="status-line" id="status">{% if stop_requested %}Stopping: waiting for the calls already under way to return.{% else %}{{ run.status | replace("_", " ") | capitalize }}.{% endif %}</p>
+  {{ stop_control() }}
   <section aria-labelledby="h-reg">
     <h2 id="h-reg">Accession register</h2>
     <p class="hint">Every search and every page read, in order. Pages are stored with their text and fetch time; the report may cite only these.</p>
-    <table class="register" id="register">
-      <thead><tr><th class="num">Time</th><th>Searcher</th><th>Read</th><th>Status</th></tr></thead>
-      <tbody>
-      {% for e in register %}
-        <tr>
-          <td class="num">{{ e.at.strftime("%H:%M:%S") }}</td>
-          <td>{{ e.data.searcher }}</td>
-          <td class="addr">{% if e.kind == "search" %}searched “{{ e.data.query }}”{% else %}{{ e.data.url }}{% endif %}</td>
-          <td>{% if e.kind == "search" %}{{ e.data.results }} results{% else %}{{ e.data.status | replace("_", " ") }}{% endif %}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    {% include "_register.html" %}
   </section>
 </main>
 
-{% elif run.status == "failed" %}
-<main class="single">
-  <h1 class="question">{{ run.question }}</h1>
-  <p class="status-line">The run failed{% if failure.stage %} while {{ failure.stage }}{% endif %}. {{ run.error }}</p>
-  {% if failure.detail %}<details class="detail"><summary>Technical detail</summary><p><code>{{ failure.detail }}</code></p></details>{% endif %}
-</main>
+{% elif run.status in ("failed", "stopped") %}
+{% set stage = (stopped.stage if run.status == "stopped" else failure.stage) or "" %}
+<div class="edition">
+  <nav class="outline-col" aria-label="Contents">
+    <p class="label">Question</p>
+    <p class="restated">{{ run.question }}</p>
+    <p class="label">Contents</p>
+    <ol class="toc">
+      <li><a href="#gathered">Findings so far</a></li>
+      <li><a href="#pages">Pages read</a></li>
+      <li><a href="#h-reg">Accession register</a></li>
+      <li><a href="#receipt">How far it got</a></li>
+    </ol>
+  </nav>
+
+  <article class="text">
+    <h1>{{ run.question }}</h1>
+    <div class="ending" id="ending">
+    {% if run.status == "failed" %}
+      <p><strong>Failed{% if stage %} while {{ stage | replace("_", " ") }}{% endif %}.</strong> {{ run.error }}</p>
+      {% if failure.detail %}<details class="detail"><summary>Technical detail</summary><p><code>{{ failure.detail }}</code></p></details>{% endif %}
+    {% elif stopped.by == "restart" %}
+      <p><strong>Stopped.</strong> The server restarted while this run was {{ status_words.get(stage, stage) }}. A run's progress lives in the server's memory, so it could not go on; everything it had stored is below.</p>
+    {% else %}
+      <p><strong>Stopped</strong> at your request{% if stage %} while {{ status_words.get(stage, stage) }}{% endif %}{% if run.finished_at %}, at {{ run.finished_at.strftime("%H:%M") }} UTC{% endif %}. {% if stage in ("writing", "checking") %}The report was not finished, so only{% else %}No report was written; only{% endif %} what the searchers gathered is kept.</p>
+    {% endif %}
+    </div>
+
+    <section id="gathered">
+      <h2>Findings so far</h2>
+      {% if findings %}
+      <p class="hint">Each finding is a searcher's claim with the passages it cites. These have not been through the citation check: the run ended before it.</p>
+      {% for sub_question, items in findings %}
+      <h3>{{ sub_question }}</h3>
+      <ul class="findings">
+        {% for f in items %}<li>{{ f.claim }}{% for pid in f.passage_ids %}<sup class="sigla"><button type="button" data-passage="{{ pid }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{% endfor %}</li>{% endfor %}
+      </ul>
+      {% endfor %}
+      {% else %}
+      <p>None yet. A searcher reports its findings when it finishes, and none had finished.</p>
+      {% endif %}
+    </section>
+
+    <section id="pages">
+      <h2>Pages read</h2>
+      {% if pages_read %}
+      <ol class="sources">
+        {% for p in pages_read %}<li><a href="{{ p.url }}" rel="noopener noreferrer">{{ p.title or p.url }}</a> <span class="meta">{{ p.domain }} · fetched {{ p.fetched_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if p.published_date %} · published {{ p.published_date }}{% endif %}</span></li>{% endfor %}
+      </ol>
+      {% else %}
+      <p>No page had been read and stored.</p>
+      {% endif %}
+      {% if pages_unread %}<p class="hint">{{ pages_unread | length }} more {{ "address was" if pages_unread | length == 1 else "addresses were" }} tried and could not be read (a login, a paywall, robots.txt or an error); the register says which.</p>{% endif %}
+    </section>
+
+    <section aria-labelledby="h-reg">
+      <h2 id="h-reg">Accession register</h2>
+      {% if register %}{% include "_register.html" %}{% else %}<p>Nothing was searched or read.</p>{% endif %}
+    </section>
+
+    <section id="receipt" class="receipt">
+      <h2>How far it got</h2>
+      <table class="register">
+        <tbody>
+          <tr><th>Plan</th><td>{{ (run.plan or []) | length }} sub-questions{% if run.tier %}; judged {{ run.tier }}{% endif %}</td></tr>
+          <tr><th>Cost so far</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          {% if run.finished_at %}<tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>{% endif %}
+          {% if settings.mode == "demo" %}<tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>{% endif %}
+        </tbody>
+      </table>
+      <form method="post" action="/runs" class="again">
+        <input type="hidden" name="question" value="{{ run.question }}">
+        <button type="submit" class="quiet"{% if not config.ready %} disabled{% endif %}>Ask this question again</button>
+      </form>
+    </section>
+  </article>
+
+  <aside class="margin" id="margin" aria-live="polite">
+    <p class="label">Apparatus</p>
+    <p class="hint">Choose a numbered mark to read the passage it cites. Keys [ and ] step through them.</p>
+  </aside>
+</div>
 
 {% else %}
 <div class="edition">

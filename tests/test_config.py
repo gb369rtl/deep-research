@@ -134,7 +134,7 @@ def test_a_failed_run_shows_a_sentence_not_a_traceback(store, corpus):  # noqa: 
     run = http.get(f"/api/runs/{run_id}").json()
     assert run["status"] == "failed"
     page = http.get(f"/runs/{run_id}").text
-    assert "The run failed while searching. Tavily refused the key in TAVILY_API_KEY (HTTP 401)." in page
+    assert "<strong>Failed while searching.</strong> Tavily refused the key in TAVILY_API_KEY (HTTP 401)." in page
     assert "Traceback" not in page and "HTTPStatusError" in page.split("Technical detail", 1)[1]
 
 

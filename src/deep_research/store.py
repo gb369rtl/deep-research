@@ -96,6 +96,9 @@ create table if not exists events (
 """
 
 
+FINISHED = ("done", "failed", "stopped")
+
+
 @dataclass(frozen=True)
 class StoredPage:
     id: int
@@ -138,10 +141,29 @@ class Store:
         for k, v in fields.items():
             cols.append(f"{k} = %s")
             vals.append(json.dumps(v) if k in ("plan", "settings", "report", "usage") else v)
-        if fields.get("status") in ("done", "failed"):
+        if fields.get("status") in FINISHED:
             cols.append("finished_at = now()")
+        # A stopped run stays stopped: a step that was already under way cannot move it on.
+        guard = " and status <> 'stopped'" if "status" in fields else ""
         with self._conn() as db:
-            db.execute(f"update runs set {', '.join(cols)} where id = %s", (*vals, run_id))
+            db.execute(f"update runs set {', '.join(cols)} where id = %s{guard}", (*vals, run_id))
+
+    def stop_run(self, run_id: str, *, usage: dict[str, Any] | None = None, cost_usd: float | None = None) -> bool:
+        """Mark a run stopped, with what it cost so far, unless it already finished. True if it changed."""
+        with self._conn() as db:
+            row = db.execute(
+                """
+                update runs set status = 'stopped', finished_at = now(),
+                       usage = coalesce(%s::jsonb, usage), cost_usd = coalesce(%s, cost_usd)
+                where id = %s and status not in ('done', 'failed', 'stopped') returning id
+                """,
+                (json.dumps(usage) if usage else None, cost_usd, run_id),
+            ).fetchone()
+        return row is not None
+
+    def unfinished_runs(self) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            return db.execute("select id, status from runs where status not in ('done', 'failed', 'stopped') order by started_at").fetchall()
 
     def run(self, run_id: str) -> dict[str, Any] | None:
         with self._conn() as db:

@@ -15,7 +15,7 @@ from typing import Any
 from langgraph.graph import END, StateGraph
 
 from .agents.checker import check_all, repair
-from .graph import Deps, State, usage_row
+from .graph import Deps, RunStopped, State, usage_row
 
 MAX_CITATIONS = 3
 
@@ -67,6 +67,9 @@ def check_and_repair(
     for rnd in range(rounds + 1):
         if not pending:
             break
+        if deps.stopping(run_id):
+            deps.spend(run_id, usage)
+            raise RunStopped(run_id)
         claims = [(sentences[i]["claim"], {pid: texts[pid] for pid in sentences[i]["passage_ids"] if pid in texts}) for i in pending]
         verdicts = check_all(deps.llm_for, claims)
         failed = []
@@ -116,27 +119,35 @@ def check_and_repair(
     return {**draft, "sentences": kept, "could_not_confirm": could_not_confirm, "check": checked}, usage
 
 
+def summarise_usage(rows: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], float | None]:
+    """Tokens and cost per role, and the total; the total is None when any call's price is unknown."""
+    by_role: dict[str, dict[str, Any]] = {}
+    cost_known = True
+    for u in rows:
+        role = by_role.setdefault(u["role"], {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": 0.0})
+        for k in ("input_tokens", "output_tokens", "cache_read_tokens"):
+            role[k] += u.get(k) or 0
+        if u.get("cost_usd") is None:
+            cost_known = False
+        else:
+            role["cost_usd"] += u["cost_usd"]
+    total = sum(r["cost_usd"] for r in by_role.values()) if cost_known else None
+    return by_role, total
+
+
 def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
     def check_node(state: State) -> dict[str, Any]:
         run_id = state["run_id"]
+        deps.check_stop(run_id)
         deps.store.update_run(run_id, status="checking")
         finding_passages = {pid for r in state.get("reports", []) for f in r["findings"] for pid in f["passage_ids"]}
         draft, usage = check_and_repair(deps, run_id, state["draft"], finding_passages, rounds)
-        return {"draft": draft, "usage": usage}
+        return {"draft": draft, "usage": deps.spend(run_id, usage)}
 
     def release_node(state: State) -> dict[str, Any]:
         run_id = state["run_id"]
-        by_role: dict[str, dict[str, Any]] = {}
-        cost_known = True
-        for u in state.get("usage", []):
-            role = by_role.setdefault(u["role"], {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": 0.0})
-            for k in ("input_tokens", "output_tokens", "cache_read_tokens"):
-                role[k] += u.get(k) or 0
-            if u.get("cost_usd") is None:
-                cost_known = False
-            else:
-                role["cost_usd"] += u["cost_usd"]
-        total = sum(r["cost_usd"] for r in by_role.values()) if cost_known else None
+        deps.check_stop(run_id)
+        by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
         report = {
             "question": state["question"],
