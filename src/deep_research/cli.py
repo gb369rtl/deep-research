@@ -81,13 +81,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_ask(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
     import psycopg
 
-    from .checking import build_research_graph
+    from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
+    from .checking import build_research_graph, summarise_usage
     from .config import live_config
-    from .export import number_citations, report_markdown
+    from .costs import RunStopped, estimate, unpriced
+    from .export import ending, gathered_markdown, money, number_citations, number_findings, report_markdown
     from .graph import RunProblem, new_run_id, resume, start
-    from .options import OptionsError, parse_options
+    from .options import OptionsError, RunOptions, parse_options
     from .service import deps_from_env
 
     roles = _roles(args)
@@ -99,14 +103,17 @@ def cmd_ask(args: argparse.Namespace) -> int:
         if not args.sources and cfg.ready:
             print("  Or research only pages you choose, which needs no search key: --sources URL [URL ...]", file=sys.stderr)
         return 2
+    models = cfg.public()["models"]
     try:
         options = parse_options(
             {
                 "sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []},
-                "prefer": args.prefer or [], "avoid": args.avoid or [], "contested": args.contested,
+                "prefer": args.prefer or [], "avoid": args.avoid or [], "contested": args.contested, "spend_cap_usd": args.spend_cap,
             },
             web_search=cfg.web_search,
         )
+        if options.spend_cap_usd is not None and unpriced(models):
+            raise OptionsError(f"A spend cap needs a price for every model, and prices.json has none for {', '.join(unpriced(models))}.")
     except OptionsError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -115,23 +122,55 @@ def cmd_ask(args: argparse.Namespace) -> int:
     except psycopg.OperationalError as exc:
         return _database_down(exc)
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
-    graph = build_research_graph(deps, review_plan=not args.yes)
+    # The run always pauses at the plan, so the estimate is shown before anything is searched.
+    graph = build_research_graph(deps, review_plan=True)
     run_id = new_run_id()
     try:
         _, result = start(graph, deps, args.question, run_id=run_id, settings=cfg.public(), options=options)
         if "__interrupt__" in result:
             proposed = result["__interrupt__"][0].value["plan"]
+            held = RunOptions.from_dict(deps.store.run(run_id)["options"])
             print("Proposed plan:", *[f"  {i}. {q}" for i, q in enumerate(proposed, 1)], sep="\n", file=sys.stderr)
-            answer = input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
+            if held.is_contested:
+                print(f"  +  evidence against: {held.against}", file=sys.stderr)
+            tier = TIERS.get(deps.store.run(run_id)["tier"] or "", TIERS["comparative"])
+            est = estimate(models, tier.budget, spent=deps.meter(run_id).spent, history=deps.store.recorded_costs(models), follow_ups=MAX_FOLLOW_UPS)
+            n = len(proposed) + (1 if held.is_contested else 0)
+            if est is None:
+                print(f"Estimate: not known; prices.json has no price for {', '.join(unpriced(models))}.", file=sys.stderr)
+            else:
+                print(f"Estimate: about {money(est.typical(n))}, up to {money(est.full(n))} at the full budget (model calls only). {est.basis}", file=sys.stderr)
+            if options.spend_cap_usd is not None:
+                print(f"Spend cap: {money(options.spend_cap_usd)}.", file=sys.stderr)
+            answer = "" if args.yes else input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
+            if est is not None:
+                options = replace(options, estimate=(round(est.typical(n), 4), round(est.full(n), 4)))
             resume(graph, deps, run_id, [q.strip() for q in answer.split("|")] if answer else None, options)
     except RunProblem as exc:
         deps.store.update_run(run_id, status="failed", error=str(exc))
         print(exc, file=sys.stderr)
         return 1
+    except RunStopped:
+        # The spend cap: keep what was gathered, say why, and print it.
+        rows = deps.usage_so_far(run_id)
+        by_role, total = summarise_usage(rows) if rows else ({}, None)
+        hit = deps.meter(run_id).hit
+        stage = (deps.store.run(run_id) or {}).get("status", "")
+        if deps.store.stop_run(run_id, usage=by_role, cost_usd=total):
+            data = {"stage": stage, "by": "cap"}
+            if hit is not None:
+                data |= {"cap": hit.cap, "spent": hit.spent, "next": hit.next_call, "role": hit.role}
+            deps.store.event(run_id, "stopped", data)
+        run = deps.store.run(run_id)
+        findings = deps.store.findings(run_id)
+        sentence = ending(run, deps.store.events(run_id))
+        print(gathered_markdown(run, findings, deps.store.run_pages(run_id), deps.store.passages(number_findings(findings)), sentence))
+        print(f"Run {run_id}: {sentence}", file=sys.stderr)
+        return 3
     run = deps.store.run(run_id)
     # The same Markdown as the web page's export, so the terminal and the download agree.
     print(report_markdown(run, deps.store.passages(number_citations(run["report"]))))
-    print(f"Run {run_id}; cost {run['cost_usd']}", file=sys.stderr)
+    print(f"Run {run_id}; cost {money(run['cost_usd'])}", file=sys.stderr)
     return 0
 
 
@@ -220,7 +259,8 @@ def main(argv: list[str] | None = None) -> int:
     serve.set_defaults(func=cmd_serve)
     ask = sub.add_parser("ask", help="research one question in the terminal")
     ask.add_argument("question")
-    ask.add_argument("--yes", action="store_true", help="accept the proposed plan without asking")
+    ask.add_argument("--yes", action="store_true", help="accept the proposed plan without asking (it and the estimate are still printed)")
+    ask.add_argument("--spend-cap", type=float, metavar="USD", help="stop before any model call that could take the run past this many US dollars")
     ask.add_argument("--sources", nargs="+", metavar="URL", help="read only these pages (fetched once, robots.txt obeyed); needs no search key")
     ask.add_argument("--allow", nargs="+", metavar="SITE", help="search the web, but read only pages on these sites (who.int, gov.uk, gov)")
     ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")

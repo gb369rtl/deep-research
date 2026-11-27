@@ -93,6 +93,10 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .choices .types input { accent-color: var(--ink); width: 18px; height: 18px; margin: 0; }
 @media (max-width: 640px) { .choices .types th[scope="col"]:not(:first-child), .choices .types td { width: 3.4rem; } }
 .form-error[hidden] { display: none; }
+.choices .estimate { font: 400 16px/26px var(--sans); margin: 12px 0 0; max-width: 64ch; }
+.choices .cap-label { display: block; font: 600 13px/18px var(--sans); color: var(--ink-2); margin: 20px 0 4px; }
+.choices .money { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+.choices .money input { width: 10rem; font-variant-numeric: tabular-nums; }
 
 /* Stopping a run: a quiet control beside a plain statement of what it keeps. */
 .stop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin: 16px 0 8px; }

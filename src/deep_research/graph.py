@@ -12,6 +12,7 @@ so the graph state holds only plain data and can be checkpointed.
 from __future__ import annotations
 
 import operator
+import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,7 @@ from langgraph.types import Command, Send, interrupt
 from .agents import supervisor
 from .agents.searcher import Searcher
 from .agents.writer import Draft, write_report
+from .costs import Meter, MeteredLLM, RunStopped
 from .fetch.fetcher import Fetcher
 from .llm import LLM, Usage
 from .options import RunOptions
@@ -45,8 +47,7 @@ class Roles:
     checker: str = "anthropic:claude-haiku-5-5"
 
 
-class RunStopped(Exception):
-    """Raised inside the graph when the person stopped the run; what was stored stays stored."""
+__all__ = ["Deps", "Roles", "RunProblem", "RunStopped", "State", "build_graph", "resume", "start"]
 
 
 class RunProblem(RuntimeError):
@@ -62,7 +63,8 @@ class Deps:
     emit: Callable[[str, dict[str, Any]], None] = field(default=lambda kind, data: None)
     max_concurrency: int = 8
     stops: set[str] = field(default_factory=set)  # runs asked to stop
-    spent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # usage rows so far, per run
+    meters: dict[str, Meter] = field(default_factory=dict)  # each run's spending so far, call by call
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def notify(self, run_id: str, kind: str, data: dict[str, Any]) -> None:
         """Record a progress event (the page and the stream read these) and pass it to `emit`."""
@@ -78,9 +80,28 @@ class Deps:
             raise RunStopped(run_id)
 
     def spend(self, run_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Keep usage as it happens, so a run that stops part-way still knows what it cost."""
-        self.spent.setdefault(run_id, []).extend(rows)
+        """A node's usage, for the run's totals; the meter has already recorded each call as it was made."""
         return rows
+
+    def meter(self, run_id: str) -> Meter:
+        with self._lock:
+            if run_id not in self.meters:
+                self.meters[run_id] = Meter(run_id, on_cap=lambda: self.stops.add(run_id))
+            return self.meters[run_id]
+
+    def model(self, run_id: str, role: str) -> MeteredLLM:
+        """A fresh model client for `role` in this run: every call is costed as it happens and kept under the run's cap."""
+        return MeteredLLM(self.llm_for(role), role, self.meter(run_id), lambda: self.stopping(run_id))
+
+    def usage_so_far(self, run_id: str) -> list[dict[str, Any]]:
+        """Every call's usage so far, so a run that stops part-way still knows what it cost."""
+        meter = self.meters.get(run_id)
+        return list(meter.rows) if meter else []
+
+    def forget(self, run_id: str) -> None:
+        with self._lock:
+            self.meters.pop(run_id, None)
+        self.stops.discard(run_id)
 
 
 class State(TypedDict, total=False):
@@ -137,7 +158,7 @@ def build_graph(
 
     def scope_node(state: State) -> dict[str, Any]:
         deps.check_stop(state["run_id"])
-        s = supervisor.scope(deps.llm_for("supervisor"), state["question"])
+        s = supervisor.scope(deps.model(state["run_id"], "supervisor"), state["question"])
         # The supervisor's judgement of whether the question is contested, and its sub-question against the likely answer.
         held = RunOptions.from_dict(state.get("options"))
         opts = replace(held, judged=s.contested, against=held.against or s.against).to_dict()
@@ -148,7 +169,7 @@ def build_graph(
 
     def plan_node(state: State) -> dict[str, Any]:
         deps.check_stop(state["run_id"])
-        subs, u = supervisor.plan(deps.llm_for("supervisor"), state["restated"], state["tier"])
+        subs, u = supervisor.plan(deps.model(state["run_id"], "supervisor"), state["restated"], state["tier"])
         deps.store.update_run(state["run_id"], plan=subs)
         deps.notify(state["run_id"], "plan", {"plan": subs})
         return {"plan": subs, "usage": deps.spend(state["run_id"], [usage_row("supervisor", u)])}
@@ -165,9 +186,10 @@ def build_graph(
         held = RunOptions.from_dict(state.get("options"))
         chosen = RunOptions.from_dict(options) if options is not None else held
         # The supervisor's judgement stays on record; the person's choice of whether to look for evidence against wins.
-        opts = replace(chosen, judged=held.judged, against=chosen.against or held.against).to_dict()
-        deps.store.update_run(state["run_id"], plan=subs, options=opts)
-        return {"plan": subs, "options": opts}
+        opts = replace(chosen, judged=held.judged, against=chosen.against or held.against)
+        deps.meter(state["run_id"]).cap = opts.spend_cap_usd
+        deps.store.update_run(state["run_id"], plan=subs, options=opts.to_dict())
+        return {"plan": subs, "options": opts.to_dict()}
 
     def sources_node(state: State) -> dict[str, Any]:
         """For a run that reads only the person's pages: fetch each one once (robots.txt obeyed) and store it."""
@@ -216,7 +238,7 @@ def build_graph(
             rows = deps.store.listed_pages(task.get("source_pages") or [])
             search, fetcher, listed = ListedPages(rows), StoredPages(rows), {r["url"] for r in rows}
         searcher = Searcher(
-            llm=deps.llm_for("searcher"),
+            llm=deps.model(task["run_id"], "searcher"),
             search=search,
             fetcher=fetcher,
             store=deps.store,
@@ -252,7 +274,7 @@ def build_graph(
         if any(r["wave"] == 2 for r in state.get("reports", [])):
             return {"follow_ups": []}
         searched = state["plan"] + ([against_question(state)] if against_question(state) else [])
-        follow, u = supervisor.gap_check(deps.llm_for("supervisor"), state["restated"], searched, state.get("reports", []))
+        follow, u = supervisor.gap_check(deps.model(state["run_id"], "supervisor"), state["restated"], searched, state.get("reports", []))
         deps.notify(state["run_id"], "gap_check", {"follow_ups": follow})
         return {"follow_ups": follow, "usage": deps.spend(state["run_id"], [usage_row("supervisor", u)])}
 
@@ -268,7 +290,7 @@ def build_graph(
         opposing = [f for r in reports if r.get("against") for f in r["findings"]]
         plan_all = state["plan"] + [r["sub_question"] for r in reports if r["wave"] == 2]
         draft = write_report(
-            llm=deps.llm_for("writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings,
+            llm=deps.model(state["run_id"], "writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings,
             against=opposing, against_question=against_question(state) or None,
         )
         deps.notify(state["run_id"], "draft", {"facts": len(draft.facts), "dropped": len(draft.dropped)})
@@ -316,6 +338,7 @@ def start(
     """Create a run and go as far as the plan review (or to the end, without review)."""
     run_id = run_id or new_run_id()
     deps.store.create_run(run_id, question, settings or {})
+    deps.meter(run_id).cap = (options or RunOptions()).spend_cap_usd
     opts = (options or RunOptions()).to_dict()
     deps.store.update_run(run_id, options=opts)
     result = graph.invoke({"run_id": run_id, "question": question, "reports": [], "usage": [], "options": opts}, _config(run_id, deps))

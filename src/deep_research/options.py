@@ -23,6 +23,7 @@ from .labels import KINDS, NAMES
 MODES = ("web", "mine")
 MAX_URLS = 20
 MAX_DOMAINS = 30
+MAX_CAP = 10_000
 
 _DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
 
@@ -70,6 +71,8 @@ class RunOptions:
     contested: bool | None = None  # the person's choice; None follows the supervisor's judgement
     judged: bool = False  # the supervisor judged the question contested
     against: str = ""  # the sub-question that looks for evidence against the likely answer
+    spend_cap_usd: float | None = None  # the run stops before any call that could take it past this
+    estimate: tuple[float, float] | None = None  # (typical, full budget) in US dollars, as shown before the search
 
     @property
     def is_contested(self) -> bool:
@@ -117,6 +120,7 @@ class RunOptions:
             "mode": self.mode, "urls": list(self.urls), "allow": list(self.allow), "deny": list(self.deny),
             "prefer": list(self.prefer), "avoid": list(self.avoid),
             "contested": self.contested, "judged": self.judged, "against": self.against,
+            "spend_cap_usd": self.spend_cap_usd, "estimate": list(self.estimate) if self.estimate else None,
         }
 
     @classmethod
@@ -128,6 +132,7 @@ class RunOptions:
             mode, tuple(data.get("urls") or ()), tuple(data.get("allow") or ()), tuple(data.get("deny") or ()),
             tuple(k for k in data.get("prefer") or () if k in KINDS), tuple(k for k in data.get("avoid") or () if k in KINDS),
             data.get("contested") if isinstance(data.get("contested"), bool) else None, data.get("judged") is True, str(data.get("against") or ""),
+            data.get("spend_cap_usd"), tuple(data["estimate"]) if data.get("estimate") else None,
         )
 
 
@@ -174,8 +179,16 @@ def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True, ju
     against = " ".join(str((body or {}).get("against") or "").split())
     if len(against) > 500:
         raise OptionsError("Keep the sub-question that looks for evidence against under 500 characters.")
+    cap = (body or {}).get("spend_cap_usd")
+    if cap is not None:
+        try:
+            cap = round(float(cap), 4)
+        except (TypeError, ValueError):
+            raise OptionsError("Write the spend cap as an amount in US dollars, such as 2.50.") from None
+        if not 0 < cap <= MAX_CAP:
+            raise OptionsError(f"Set a spend cap above $0 and at most ${MAX_CAP:,}, or leave it empty for no cap.")
     held = judged or RunOptions()
-    return replace(opts, contested=contested, judged=held.judged, against=against or held.against)
+    return replace(opts, contested=contested, judged=held.judged, against=against or held.against, spend_cap_usd=cap)
 
 
 def _parse(body: Mapping[str, Any], web_search: bool) -> RunOptions:
