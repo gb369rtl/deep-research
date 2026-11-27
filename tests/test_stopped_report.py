@@ -301,3 +301,12 @@ def test_a_stop_before_the_first_check_round_finishes_gives_the_findings_only(st
     assert note in page and 'data-shows="findings"' in page and "Findings so far" in page and "What was gathered, as Markdown" in page
     md = http.get(f"/runs/{run_id}/report.md").text
     assert md.startswith(f"# {QUESTION}\n") and f"> {note}" in md.replace("\\", "") and "## Findings so far" in md
+
+
+def test_a_run_over_listed_pages_says_it_used_no_web_search():
+    """Seen in a real run: the receipt said "Search: tavily" for a run that read only the six pages it was given."""
+    from deep_research.export import _made_with
+
+    settings = {"mode": "custom", "search": "tavily", "models": {"writer": "anthropic:claude-opus-5-5"}}
+    assert "Search: tavily." in _made_with(settings)
+    assert "Search: none (only the pages you listed were read)." in _made_with(settings, listed_pages=True)
