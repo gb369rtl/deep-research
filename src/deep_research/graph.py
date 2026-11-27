@@ -1,8 +1,9 @@
 """The research run as a LangGraph graph.
 
-scope -> plan -> review (the user may edit the plan) -> searchers, one per
-sub-question, all at once (dynamic fan-out with Send) -> gap check (at most one
-follow-up wave) -> write -> [later stages: check and repair] -> end.
+scope -> plan -> review (the user may edit the plan and choose the sources) ->
+sources (fetch the pages the user listed, if the run reads only those) ->
+searchers, one per sub-question, all at once (dynamic fan-out with Send) -> gap
+check (at most one follow-up wave) -> write -> [later stages: check and repair] -> end.
 
 Nodes are closures over the run's dependencies (models, search, fetcher, store),
 so the graph state holds only plain data and can be checkpointed.
@@ -13,6 +14,7 @@ from __future__ import annotations
 import operator
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Annotated, Any, TypedDict
 
@@ -25,8 +27,12 @@ from .agents.searcher import Searcher
 from .agents.writer import Draft, write_report
 from .fetch.fetcher import Fetcher
 from .llm import LLM, Usage
+from .options import RunOptions
+from .search.listed import ListedPages, StoredPages
 from .search.providers import SearchProvider
 from .store import Store
+
+LISTED = "your list"  # the register's name for the fetch of the pages a person listed
 
 
 @dataclass
@@ -41,6 +47,10 @@ class Roles:
 
 class RunStopped(Exception):
     """Raised inside the graph when the person stopped the run; what was stored stays stored."""
+
+
+class RunProblem(RuntimeError):
+    """A run cannot go on for a reason the person can act on; the message is that sentence."""
 
 
 @dataclass
@@ -80,6 +90,8 @@ class State(TypedDict, total=False):
     tier: str
     clarifying_question: str
     plan: list[str]
+    options: dict[str, Any]
+    source_pages: list[int]
     follow_ups: list[str]
     reports: Annotated[list[dict[str, Any]], operator.add]
     usage: Annotated[list[dict[str, Any]], operator.add]
@@ -94,6 +106,8 @@ class SearchTask(TypedDict):
     tier: str
     wave: int
     index: int
+    options: dict[str, Any]
+    source_pages: list[int]
 
 
 def usage_row(role: str, u: Usage) -> dict[str, Any]:
@@ -138,15 +152,45 @@ def build_graph(
         deps.check_stop(state["run_id"])
         if not review_plan:
             return {}
-        edited = interrupt({"plan": state["plan"], "tier": state["tier"], "clarifying_question": state.get("clarifying_question", "")})
+        edited = interrupt({"plan": state["plan"], "tier": state["tier"], "clarifying_question": state.get("clarifying_question", ""), "options": state.get("options") or {}})
         deps.check_stop(state["run_id"])
-        subs = [str(s).strip() for s in (edited or []) if str(s).strip()] or state["plan"]
-        deps.store.update_run(state["run_id"], plan=subs)
-        return {"plan": subs}
+        # The person sends back the plan, or the plan and the run's options (checked by the API or the CLI).
+        plan, options = (edited.get("plan"), edited.get("options")) if isinstance(edited, dict) else (edited, None)
+        subs = [str(s).strip() for s in (plan or []) if str(s).strip()] or state["plan"]
+        opts = RunOptions.from_dict(options if options is not None else state.get("options")).to_dict()
+        deps.store.update_run(state["run_id"], plan=subs, options=opts)
+        return {"plan": subs, "options": opts}
+
+    def sources_node(state: State) -> dict[str, Any]:
+        """For a run that reads only the person's pages: fetch each one once (robots.txt obeyed) and store it."""
+        run_id = state["run_id"]
+        deps.check_stop(run_id)
+        opts = RunOptions.from_dict(state.get("options"))
+        if not opts.mine:
+            return {"source_pages": []}
+        deps.store.update_run(run_id, status="searching")
+        with ThreadPoolExecutor(max_workers=4) as pool:  # the fetcher paces each host itself
+            fetched = list(pool.map(deps.fetcher.fetch, opts.urls))
+        pages, unread = [], []
+        for url, page in zip(opts.urls, fetched, strict=True):
+            stored = deps.store.save_page(page, run_id=run_id, searcher=LISTED, query="")
+            deps.notify(run_id, "fetch", {"searcher": LISTED, "url": url, "status": page.status, "passages": len(stored.passage_ids)})
+            if page.ok:
+                pages.append(stored.id)
+            else:
+                unread.append(page.status.replace("_", " "))
+        deps.check_stop(run_id)
+        if not pages:
+            why = ", ".join(f"{n} {s}" for s, n in sorted({s: unread.count(s) for s in unread}.items()))
+            raise RunProblem(f"None of the pages you listed could be read ({why}). List other pages, or search the web.")
+        return {"source_pages": pages}
 
     def tasks(state: State, questions: list[str], wave: int) -> list[Send]:
         return [
-            Send("searcher", SearchTask(run_id=state["run_id"], question=state["restated"], sub_question=q, tier=state["tier"], wave=wave, index=i))
+            Send("searcher", SearchTask(
+                run_id=state["run_id"], question=state["restated"], sub_question=q, tier=state["tier"], wave=wave, index=i,
+                options=state.get("options") or {}, source_pages=state.get("source_pages") or [],
+            ))
             for i, q in enumerate(questions, start=1)
         ]
 
@@ -156,14 +200,22 @@ def build_graph(
 
     def searcher_node(task: SearchTask) -> dict[str, Any]:
         deps.check_stop(task["run_id"])
+        policy = RunOptions.from_dict(task.get("options"))
+        search, fetcher, listed = deps.search, deps.fetcher, set()
+        if policy.mine:
+            # Search and read only the pages the person listed, from the store.
+            rows = deps.store.listed_pages(task.get("source_pages") or [])
+            search, fetcher, listed = ListedPages(rows), StoredPages(rows), {r["url"] for r in rows}
         searcher = Searcher(
             llm=deps.llm_for("searcher"),
-            search=deps.search,
-            fetcher=deps.fetcher,
+            search=search,
+            fetcher=fetcher,
             store=deps.store,
             run_id=task["run_id"],
             name=f"searcher-{task['wave']}.{task['index']}",
             budget=supervisor.TIERS[task["tier"]].budget,
+            user_urls=listed,
+            policy=policy,
             emit=deps.emit,
             should_stop=lambda: deps.stopping(task["run_id"]),
         )
@@ -210,13 +262,15 @@ def build_graph(
     g.add_node("scope", scope_node)
     g.add_node("plan", plan_node)
     g.add_node("review", review_node)
+    g.add_node("sources", sources_node)
     g.add_node("searcher", searcher_node)
     g.add_node("gap_check", gap_node)
     g.add_node("write", write_node)
     g.add_edge(START, "scope")
     g.add_edge("scope", "plan")
     g.add_edge("plan", "review")
-    g.add_conditional_edges("review", fan_out, ["searcher"])
+    g.add_edge("review", "sources")
+    g.add_conditional_edges("sources", fan_out, ["searcher"])
     g.add_edge("searcher", "gap_check")
     g.add_conditional_edges("gap_check", after_gap, ["searcher", "write"])
     g.add_edge("write", extend(g) if extend else END)
@@ -231,14 +285,20 @@ def _config(run_id: str, deps: Deps) -> dict[str, Any]:
     return {"configurable": {"thread_id": run_id}, "max_concurrency": deps.max_concurrency, "recursion_limit": 60}
 
 
-def start(graph, deps: Deps, question: str, *, run_id: str | None = None, settings: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
+def start(
+    graph, deps: Deps, question: str, *, run_id: str | None = None, settings: dict[str, Any] | None = None,
+    options: RunOptions | None = None,
+) -> tuple[str, dict[str, Any]]:
     """Create a run and go as far as the plan review (or to the end, without review)."""
     run_id = run_id or new_run_id()
     deps.store.create_run(run_id, question, settings or {})
-    result = graph.invoke({"run_id": run_id, "question": question, "reports": [], "usage": []}, _config(run_id, deps))
+    opts = (options or RunOptions()).to_dict()
+    deps.store.update_run(run_id, options=opts)
+    result = graph.invoke({"run_id": run_id, "question": question, "reports": [], "usage": [], "options": opts}, _config(run_id, deps))
     return run_id, result
 
 
-def resume(graph, deps: Deps, run_id: str, plan: list[str] | None = None) -> dict[str, Any]:
-    """Continue after the plan review with the user's edited plan, or the proposed one when `plan` is None."""
-    return graph.invoke(Command(resume=plan), _config(run_id, deps))
+def resume(graph, deps: Deps, run_id: str, plan: list[str] | None = None, options: RunOptions | None = None) -> dict[str, Any]:
+    """Continue after the plan review with the user's edited plan (or the proposed one when `plan` is None) and options."""
+    value: Any = {"plan": plan, "options": options.to_dict()} if options is not None else plan
+    return graph.invoke(Command(resume=value), _config(run_id, deps))

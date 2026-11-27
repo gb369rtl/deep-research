@@ -34,10 +34,41 @@
       </ol>
       <p class="plan-actions">
         <button type="button" id="add" class="quiet">Add a sub-question</button>
-        <button type="button" id="start">Start the search</button>
       </p>
-      {{ stop_control() }}
     </section>
+
+    <section aria-labelledby="h-sources" class="choices" id="sources">
+      <h2 id="h-sources">Sources</h2>
+      {% set web_ok = config.web_search %}
+      {% set mode = options.mode if web_ok else "mine" %}
+      <fieldset>
+        <legend class="label">What this run may read</legend>
+        <label class="choice"><input type="radio" name="mode" value="web"{% if mode == "web" %} checked{% endif %}{% if not web_ok %} disabled{% endif %}> {% if config.mode == "demo" %}Search the demo corpus{% else %}Search the web{% if web_ok and config.mode == "live" %} <span class="meta">with {{ config.search_label }}</span>{% endif %}{% endif %}</label>
+        {% if not web_ok %}<p class="hint sub">Not available: this server has no search key. {{ config.search_problems[0] | env_vars }}</p>{% endif %}
+        <div class="sub" data-mode="web"{% if mode != "web" %} hidden{% endif %}>
+          <label for="allow">Only these sites</label>
+          <input id="allow" type="text" autocomplete="off" spellcheck="false" placeholder="for example who.int, ons.gov.uk, gov" value="{{ options.allow | join(', ') }}">
+          <label for="deny">Never these sites</label>
+          <input id="deny" type="text" autocomplete="off" spellcheck="false" placeholder="for example pinterest.com" value="{{ options.deny | join(', ') }}">
+          <p class="hint">Separate sites with commas. A site covers its subdomains, and a suffix such as <code>gov</code> or <code>ac.uk</code> covers every site ending in it. Results from other sites are removed before a searcher sees them.</p>
+        </div>
+        <label class="choice"><input type="radio" name="mode" value="mine"{% if mode == "mine" %} checked{% endif %}> Only pages I list</label>
+        <div class="sub" data-mode="mine"{% if mode != "mine" %} hidden{% endif %}>
+          <label for="urls">Page addresses, one per line (up to {{ max_urls }})</label>
+          <textarea id="urls" rows="5" spellcheck="false" placeholder="https://en.wikipedia.org/wiki/…">{{ options.urls | join("\n") }}</textarea>
+          <p class="hint">Each page is fetched once at the start, obeying robots.txt, then stored and cited like any other page. The searchers search within these pages and nothing else, so no search key is needed.</p>
+          {% if config.examples %}
+          <p class="hint">The demo's own pages, to try this: {% for u in config.examples %}<code>{{ u }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. <button type="button" class="linkish" id="use-examples" data-urls="{{ config.examples | join(' ') }}">Use them</button></p>
+          {% endif %}
+        </div>
+      </fieldset>
+    </section>
+
+    <p class="plan-actions">
+      <button type="button" id="start">Start the search</button>
+    </p>
+    <p class="form-error" role="alert" id="plan-error" hidden></p>
+    {{ stop_control() }}
   {% endif %}
 </main>
 
@@ -119,6 +150,7 @@
       <table class="register">
         <tbody>
           <tr><th>Plan</th><td>{{ (run.plan or []) | length }} sub-questions{% if run.tier %}; judged {{ run.tier }}{% endif %}</td></tr>
+          <tr><th>Read</th><td>{{ options.describe() }}</td></tr>
           <tr><th>Cost so far</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
           {% if run.finished_at %}<tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>{% endif %}
           {% if settings.mode == "demo" %}<tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>{% endif %}
@@ -216,6 +248,8 @@
           <tr><th>First draft</th><td>{{ chk.first_round.supported }} of {{ chk.first_round.facts }} facts fully supported, {{ chk.first_round.partial }} partly, {{ chk.first_round.unsupported }} not</td></tr>
           <tr><th>Released</th><td>{{ chk.released.facts }} facts, all supported by their cited passages; {{ chk.removed }} removed after {{ chk.rounds }} repair rounds</td></tr>
           {% endif %}
+          <tr><th>Read</th><td>{{ options.describe() }}</td></tr>
+          {% if pages_unread %}<tr><th>Could not read</th><td><ul class="unread">{% for p in pages_unread %}<li><span class="addr">{{ p.url }}</span> <span class="meta">{{ p.status | replace("_", " ") }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
           {% if settings.mode == "demo" %}
           <tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>
           {% elif settings.models %}

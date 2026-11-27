@@ -115,6 +115,10 @@ class LocalSearch:
         df = Counter(w for words in self._words for w in words)
         self._idf = {w: 1.0 / c for w, c in df.items()}
 
+    @property
+    def documents(self) -> list[SearchResult]:
+        return list(self._docs)
+
     def search(self, query: str, max_results: int = 8) -> list[SearchResult]:
         terms = set(_WORD.findall(query.lower()))
         scored = [

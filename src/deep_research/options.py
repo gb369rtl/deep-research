@@ -1,0 +1,144 @@
+"""What a person chooses for one run, in the plan editor or the API: which sources it may read.
+
+A run either searches the web, optionally only on some sites or never on others,
+or reads only the pages the person lists ("my sources"). The listed pages are
+fetched with the same robots.txt rules as any page, stored, and cited the same
+way; that mode needs no search key, only a model key.
+
+Every rule here is checked in code: a search result outside the run's sources
+is removed before a searcher sees it, and a page that redirects outside them is
+not read.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlsplit
+
+MODES = ("web", "mine")
+MAX_URLS = 20
+MAX_DOMAINS = 30
+
+_DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
+
+
+class OptionsError(ValueError):
+    """A choice that cannot be used; the message is a sentence for the person."""
+
+
+def normalise_domain(text: str) -> str | None:
+    """`https://www.who.int/news`, `*.gov.uk` or `.gov` become `who.int`, `gov.uk` and `gov`; None if it is not a domain."""
+    t = text.strip().lower()
+    if "://" in t:
+        t = urlsplit(t).hostname or ""
+    t = t.split("/", 1)[0].split(":", 1)[0].strip(".")
+    t = t.removeprefix("*.").removeprefix("www.").strip(".")
+    return t if t and _DOMAIN.match(t) else None
+
+
+def host_of(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower()
+
+
+def on_domain(host: str, domain: str) -> bool:
+    """`news.who.int` is on `who.int`; anything ending in `.gov` is on `gov`."""
+    return host == domain or host.endswith("." + domain)
+
+
+def _items(value: Any) -> list[str]:
+    """A list, or text with one item per line or separated by commas."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = re.split(r"[\n,]", value)
+    return [str(v).strip() for v in value if str(v).strip()]
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    mode: str = "web"
+    urls: tuple[str, ...] = ()
+    allow: tuple[str, ...] = ()
+    deny: tuple[str, ...] = ()
+
+    @property
+    def mine(self) -> bool:
+        return self.mode == "mine"
+
+    def permits(self, url: str) -> bool:
+        """Whether a page at `url` may be read in a web run: never on a denied site, and only on an allowed one when there are any."""
+        host = host_of(url)
+        if any(on_domain(host, d) for d in self.deny):
+            return False
+        return not self.allow or any(on_domain(host, d) for d in self.allow)
+
+    def describe(self) -> str:
+        """One sentence on what the run reads, for the searcher's prompt and the report's receipt."""
+        if self.mine:
+            n = len(self.urls)
+            return f"only the {n} {'page' if n == 1 else 'pages'} you listed"
+        bits = []
+        if self.allow:
+            bits.append("only on " + ", ".join(self.allow))
+        if self.deny:
+            bits.append("never on " + ", ".join(self.deny))
+        return "the web" + (", " + "; ".join(bits) if bits else "")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"mode": self.mode, "urls": list(self.urls), "allow": list(self.allow), "deny": list(self.deny)}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> RunOptions:
+        """Read options already checked by `parse_options` (from the store or the graph state)."""
+        data = data or {}
+        mode = data.get("mode") if data.get("mode") in MODES else "web"
+        return cls(mode, tuple(data.get("urls") or ()), tuple(data.get("allow") or ()), tuple(data.get("deny") or ()))
+
+
+def _domains(value: Any, label: str) -> tuple[str, ...]:
+    raw = _items(value)
+    bad = [d for d in raw if normalise_domain(d) is None]
+    if bad:
+        raise OptionsError(f"These are not site names for “{label}”: {', '.join(bad[:5])}. Write a domain such as who.int, or a suffix such as gov.uk.")
+    out = tuple(dict.fromkeys(normalise_domain(d) for d in raw))  # type: ignore[misc]
+    if len(out) > MAX_DOMAINS:
+        raise OptionsError(f"List at most {MAX_DOMAINS} sites for “{label}”.")
+    return out  # type: ignore[return-value]
+
+
+def _urls(value: Any) -> tuple[str, ...]:
+    raw = _items(value) if not isinstance(value, str) else [line.strip() for line in value.splitlines() if line.strip()]
+    bad = [u for u in raw if urlsplit(u).scheme not in ("http", "https") or not urlsplit(u).hostname]
+    if bad:
+        raise OptionsError(f"These lines are not web addresses: {', '.join(bad[:5])}. Each needs to start with http:// or https://.")
+    out = tuple(dict.fromkeys(raw))
+    if len(out) > MAX_URLS:
+        raise OptionsError(f"List at most {MAX_URLS} pages; this list has {len(out)}.")
+    return out
+
+
+def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True) -> RunOptions:
+    """Check what the plan editor, the API or the command line sent, and say in a sentence what is wrong."""
+    body = body or {}
+    sources = body.get("sources") or {}
+    mode = str(sources.get("mode") or ("web" if web_search else "mine"))
+    if mode not in MODES:
+        raise OptionsError("Choose either to search the web or to read only the pages you list.")
+    if mode == "mine":
+        urls = _urls(sources.get("urls"))
+        if not urls:
+            raise OptionsError("List at least one page address to research only your own sources.")
+        return RunOptions("mine", urls)
+    if not web_search:
+        raise OptionsError(
+            "This server has no search key, so it can only read pages you list. "
+            "Choose “Only pages I list”, or set a search key and restart the server."
+        )
+    allow, deny = _domains(sources.get("allow"), "only these sites"), _domains(sources.get("deny"), "never these sites")
+    both = sorted(set(allow) & set(deny))
+    if both:
+        raise OptionsError(f"A site cannot be both allowed and denied: {', '.join(both)}.")
+    return RunOptions("web", (), allow, deny)

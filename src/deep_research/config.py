@@ -40,18 +40,34 @@ class RoleModel:
 
 @dataclass(frozen=True)
 class Config:
-    """mode is "live" (real search and models), "demo" (invented corpus, scripted models) or "custom" (set in code)."""
+    """mode is "live" (real search and models), "demo" (invented corpus, scripted models) or "custom" (set in code).
+
+    A server with model keys but no search key is still ready: its runs read
+    only the pages the person lists. Without the model keys it cannot run at all.
+    """
 
     mode: str
     search: str
     roles: tuple[RoleModel, ...] = ()
-    problems: tuple[str, ...] = ()
+    search_problems: tuple[str, ...] = ()
+    model_problems: tuple[str, ...] = ()
     note: str = ""
+    examples: tuple[str, ...] = ()  # page addresses the plan editor may offer to try "only pages I list" (the demo's)
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
+    def problems(self) -> tuple[str, ...]:
+        return self.search_problems + self.model_problems
+
+    @property
     def ready(self) -> bool:
-        return not self.problems
+        """Runs can start: every role has its model key. Web search may still be missing."""
+        return not self.model_problems
+
+    @property
+    def web_search(self) -> bool:
+        """Runs can search the web, not only read listed pages."""
+        return not self.search_problems
 
     @property
     def search_label(self) -> str:
@@ -64,6 +80,7 @@ class Config:
             "search": self.search,
             "models": {r.role: r.spec for r in self.roles},
             "ready": self.ready,
+            "web_search": self.web_search,
             "problems": list(self.problems),
         }
 
@@ -96,14 +113,15 @@ def search_name(env: Mapping[str, str] | None = None) -> str:
 def live_config(roles: Roles, env: Mapping[str, str] | None = None) -> Config:
     """Describe a real-research server, and say what to set for anything that is missing."""
     env = os.environ if env is None else env
+    search_problems: list[str] = []
     problems: list[str] = []
 
     search = search_name(env)
     if search not in SEARCH_KEYS:
-        problems.append(f"DEEP_RESEARCH_SEARCH is set to “{search}”, which is not a search provider here. Set it to tavily, exa or brave.")
+        search_problems.append(f"DEEP_RESEARCH_SEARCH is set to “{search}”, which is not a search provider here. Set it to tavily, exa or brave.")
     elif not env.get(SEARCH_KEYS[search]):
         others = " or ".join(p for p in SEARCH_KEYS if p != search)
-        problems.append(
+        search_problems.append(
             f"Set {SEARCH_KEYS[search]} to search with {SEARCH_LABELS[search]}, "
             f"or set DEEP_RESEARCH_SEARCH to {others} and that provider's key."
         )
@@ -132,12 +150,12 @@ def live_config(roles: Roles, env: Mapping[str, str] | None = None) -> Config:
         verb = "uses" if who == ["supervisor"] or who == ["writer"] or who == ["checker"] else "use"
         problems.append(f"Set {var}{alt}: the {_join(who)} {verb} {PROVIDER_LABELS[provider]} models.")
 
-    return Config(mode="live", search=search, roles=tuple(models), problems=tuple(problems))
+    return Config(mode="live", search=search, roles=tuple(models), search_problems=tuple(search_problems), model_problems=tuple(problems))
 
 
-def demo_config(note: str = "") -> Config:
+def demo_config(note: str = "", examples: tuple[str, ...] = ()) -> Config:
     roles = tuple(RoleModel(role, f"scripted:demo-{role}", "scripted", f"demo-{role}") for role in ROLES)
-    return Config(mode="demo", search="local", roles=roles, note=note)
+    return Config(mode="demo", search="local", roles=roles, note=note, examples=tuple(examples))
 
 
 def any_key_set(env: Mapping[str, str] | None = None) -> bool:

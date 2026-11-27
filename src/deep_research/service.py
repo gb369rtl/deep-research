@@ -16,6 +16,7 @@ from .explain import explain, technical
 from .fetch.fetcher import Fetcher
 from .graph import Deps, Roles, new_run_id, resume, start
 from .llm import make_llm
+from .options import RunOptions
 from .search.providers import PROVIDERS, SearchResult, make_search
 from .store import FINISHED, Store
 
@@ -134,10 +135,11 @@ class ResearchService:
         self._background(run_id, work)
         return run_id
 
-    def approve(self, run_id: str, plan: list[str]) -> None:
+    def approve(self, run_id: str, plan: list[str], options: RunOptions | None = None) -> None:
+        """Start the search with the person's plan and their choice of sources (checked by the caller)."""
         with self._lock:
             self.deps.store.update_run(run_id, status="searching")
-            self._background(run_id, lambda: resume(self.graph, self.deps, run_id, plan))
+            self._background(run_id, lambda: resume(self.graph, self.deps, run_id, plan, options or RunOptions()))
 
     def stop(self, run_id: str) -> str:
         """Ask a run to stop. Returns "stopping" while steps under way finish, or "stopped" at once when none are."""

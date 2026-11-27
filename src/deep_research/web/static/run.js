@@ -29,13 +29,35 @@
       renumber();
       li.querySelector(".text").focus();
     });
-    document.getElementById("start").addEventListener("click", async (e) => {
+    // Sources: the web (with site lists) or only the pages the person lists.
+    const field = (id) => document.getElementById(id);
+    const split = (id, sep) => (field(id) ? field(id).value.split(sep).map((s) => s.trim()).filter(Boolean) : []);
+    const showMode = () => {
+      const chosen = document.querySelector('input[name="mode"]:checked');
+      document.querySelectorAll(".sub[data-mode]").forEach((d) => { d.hidden = !chosen || d.dataset.mode !== chosen.value; });
+    };
+    document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", showMode));
+    const examples = field("use-examples");
+    if (examples) examples.addEventListener("click", () => { field("urls").value = examples.dataset.urls.split(" ").join("\n"); });
+
+    const error = field("plan-error");
+    field("start").addEventListener("click", async (e) => {
       const items = [...plan.querySelectorAll(".text")].map((t) => t.textContent.trim()).filter(Boolean);
+      const mode = document.querySelector('input[name="mode"]:checked');
+      const body = {
+        plan: items,
+        sources: { mode: mode ? mode.value : null, urls: split("urls", /\n/), allow: split("allow", /[\n,]/), deny: split("deny", /[\n,]/) },
+      };
       e.target.disabled = true;
+      error.hidden = true;
       const res = await fetch(`/api/runs/${runId}/plan`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: items }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
-      if (res.ok) location.reload(); else e.target.disabled = false;
+      if (res.ok) { location.reload(); return; }
+      const detail = (await res.json().catch(() => ({}))).detail;
+      error.textContent = typeof detail === "string" ? detail : "The search could not start. Reload the page and try again.";
+      error.hidden = false;
+      e.target.disabled = false;
     });
   }
 

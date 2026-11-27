@@ -71,6 +71,23 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .outline .moves button { background: transparent; color: var(--ink-2); border: 1px solid var(--hair); padding: 2px 9px; min-width: 28px; min-height: 28px; }
 .plan-actions { display: flex; gap: 12px; justify-content: flex-end; }
 
+/* Choices before the search: sources, and later source types and cost. Rules, not boxes. */
+.choices { border-top: 1px solid var(--hair); margin-top: 8px; }
+.choices fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.choices legend { padding: 0; }
+.choice { display: flex; gap: 10px; align-items: baseline; font-weight: 500; margin: 12px 0 4px; cursor: pointer; }
+.choice input { margin: 0; accent-color: var(--ink); }
+.choice .meta { color: var(--ink-2); font-weight: 400; }
+.choice:has(input:disabled) { color: var(--ink-2); cursor: not-allowed; }
+.choices .sub { margin: 4px 0 12px 24px; }
+.choices .sub label { display: block; font: 600 13px/18px var(--sans); color: var(--ink-2); margin: 10px 0 4px; }
+.choices input[type="text"], .choices input[type="number"], .choices textarea {
+  width: 100%; font: 400 15px/22px var(--sans); color: var(--ink); background: var(--page); border: 1px solid var(--rule); border-radius: 2px; padding: 7px 10px;
+}
+.choices textarea { resize: vertical; font-size: 14px; }
+.choices .hint { margin: 6px 0 0; }
+.form-error[hidden] { display: none; }
+
 /* Stopping a run: a quiet control beside a plain statement of what it keeps. */
 .stop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin: 16px 0 8px; }
 .stop .hint { margin: 0; font-size: 13px; }
@@ -122,6 +139,9 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .sources .meta { color: var(--ink-2); }
 .linkish { background: none; color: var(--ink); border: 0; padding: 0; font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
 .receipt th { width: 11rem; }
+.receipt .unread { list-style: none; padding: 0; margin: 0; }
+.receipt .unread .addr { overflow-wrap: anywhere; }
+.receipt .meta { color: var(--ink-2); }
 @media (max-width: 640px) { .receipt th { width: 7rem; } }
 .export { list-style: none; padding: 0; margin: 0; }
 .export li { margin: 4px 0; }

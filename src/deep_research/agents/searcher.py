@@ -9,18 +9,22 @@ passages that state it, checked against the passages it was actually shown.
 from __future__ import annotations
 
 import html
-import json
+import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..fetch.fetcher import Fetcher
 from ..llm import LLM, ToolResult, ToolResultsMessage, ToolSpec, Usage, UserMessage
+from ..options import RunOptions, host_of
 from ..search.providers import SearchProvider
 from ..store import Store
 
 MAX_PASSAGES_SHOWN = 15
+LEAD_PASSAGES = 2  # of a long page, the opening passages are always shown, for context
 MAX_IDS_PER_FINDING = 3
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = frozenset("the a an and or of to in on for with by from at as is are was were be been what which who how when where why does do did that this these those it its about into than more most".split())
 
 
 @dataclass(frozen=True)
@@ -94,9 +98,43 @@ TOOLS = [
 ]
 
 
+LISTED_SEARCH = "Search the pages listed for this run (not the web). Returns titles, addresses and each page's best-matching passage."
+
+
 def _quote(text: str) -> str:
     """Escape page text so it cannot close or forge the tags it is wrapped in."""
     return html.escape(text, quote=False)
+
+
+def terms_of(*texts: str) -> set[str]:
+    return {w for t in texts for w in _WORD.findall(t.lower()) if len(w) > 2 and w not in _STOP}
+
+
+def pick_passages(texts: dict[int, str], ids: list[int], terms: set[str], limit: int = MAX_PASSAGES_SHOWN, lead: int = LEAD_PASSAGES) -> list[int]:
+    """Of a page too long to show whole, its opening passages and those that best match the searcher's terms, in page order."""
+    if len(ids) <= limit:
+        return ids
+    order = {pid: i for i, pid in enumerate(ids)}
+    score = {pid: len(terms & set(_WORD.findall(texts[pid].lower()))) for pid in ids[lead:]}
+    keep = set(ids[:lead]) | set(sorted(score, key=lambda pid: (-score[pid], order[pid]))[: limit - lead])
+    return [pid for pid in ids if pid in keep]
+
+
+def sources_rule(policy: RunOptions | None, listed: int = 0) -> str:
+    """The paragraph that tells a searcher which sources this run may read."""
+    if policy is None:
+        return ""
+    if policy.mine:
+        return (
+            f"\n\nThis run reads only the {listed} pages the person listed. web_search searches within those pages, not the web, "
+            "and every listed page is returned; open the ones that bear on your sub-question."
+        )
+    rules = []
+    if policy.allow:
+        rules.append(f"This run reads only pages on these sites: {', '.join(policy.allow)}.")
+    if policy.deny:
+        rules.append(f"Pages on these sites are never read: {', '.join(policy.deny)}.")
+    return ("\n\n" + " ".join(rules) + " Results from other sites are removed before you see them.") if rules else ""
 
 
 class Searcher:
@@ -111,6 +149,7 @@ class Searcher:
         name: str = "searcher-1",
         budget: SearchBudget = SearchBudget(),
         user_urls: set[str] | None = None,
+        policy: RunOptions | None = None,
         effort: str | None = "medium",
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         should_stop: Callable[[], bool] | None = None,
@@ -118,6 +157,9 @@ class Searcher:
         self.llm, self.search, self.fetcher, self.store = llm, search, fetcher, store
         self.run_id, self.name, self.budget, self.effort = run_id, name, budget, effort
         self.allowed: set[str] = set(user_urls or ())
+        self.listed = len(user_urls or ())
+        self.policy = policy
+        self.terms: set[str] = set()
         self.shown: set[int] = set()
         self.searches = 0
         self.pages: list[dict[str, Any]] = []
@@ -133,9 +175,16 @@ class Searcher:
         if self.searches >= self.budget.searches:
             return "Search budget spent. Fetch from the results you have, or call finish.", True
         self.searches += 1
+        self.terms |= terms_of(query)
         results = self.search.search(query)
-        self._event("search", query=query, results=len(results))
+        removed = 0
+        if self.policy is not None and not self.policy.mine:
+            kept = [r for r in results if self.policy.permits(r.url)]
+            removed, results = len(results) - len(kept), kept
+        self._event("search", query=query, results=len(results), **({"removed": removed} if removed else {}))
         if not results:
+            if removed:
+                return f"No results inside this run's sources ({removed} were on other sites and were removed). Try another search.", False
             return "No results.", False
         lines = []
         for i, r in enumerate(results, start=1):
@@ -150,17 +199,22 @@ class Searcher:
         if len(self.pages) >= self.budget.pages:
             return "Page budget spent. Call finish with what you have.", True
         page = self.fetcher.fetch(url)
+        if self.policy is not None and not self.policy.mine and not self.policy.permits(page.final_url):
+            # A redirect left the run's sources: the page is not stored or shown.
+            self._event("fetch", url=url, status="outside_sources", passages=0)
+            return f"This address led to {host_of(page.final_url)}, outside this run's sources, so it was not read.", False
         stored = self.store.save_page(page, run_id=self.run_id, searcher=self.name, query="")
         self.pages.append({"url": url, "status": page.status, "page_id": stored.id, "title": page.title})
         self._event("fetch", url=url, status=page.status, passages=len(stored.passage_ids))
         if not page.ok:
             return f"Could not read this page: {page.status}. Try another result.", False
-        rows = self.store.passages(stored.passage_ids[:MAX_PASSAGES_SHOWN])
-        self.shown.update(rows)
+        rows = self.store.passages(stored.passage_ids)
+        chosen = pick_passages({pid: r["text"] for pid, r in rows.items()}, stored.passage_ids, self.terms)
+        self.shown.update(chosen)
         dates = "".join(f' {k}="{v}"' for k, v in (("published", page.published), ("modified", page.modified)) if v)
-        body = "\n".join(f'<passage id="{pid}">\n{_quote(rows[pid]["text"])}\n</passage>' for pid in stored.passage_ids[:MAX_PASSAGES_SHOWN])
-        more = len(stored.passage_ids) - MAX_PASSAGES_SHOWN
-        tail = f"\n({more} later passages not shown.)" if more > 0 else ""
+        body = "\n".join(f'<passage id="{pid}">\n{_quote(rows[pid]["text"])}\n</passage>' for pid in chosen)
+        more = len(stored.passage_ids) - len(chosen)
+        tail = f"\n({more} other passages of this page are not shown: they match your sub-question and searches less well.)" if more > 0 else ""
         return f'<page url="{_quote(url)}" title="{_quote(page.title)}"{dates}>\n{body}\n</page>{tail}', False
 
     def _validate(self, raw: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -178,7 +232,11 @@ class Searcher:
         return kept, rejected
 
     def run(self, sub_question: str, question: str) -> SearcherReport:
-        system = SYSTEM.format(searches=self.budget.searches, pages=self.budget.pages)
+        system = SYSTEM.format(searches=self.budget.searches, pages=self.budget.pages) + sources_rule(self.policy, self.listed)
+        tools = TOOLS
+        if self.policy is not None and self.policy.mine:
+            tools = [replace(t, description=LISTED_SEARCH) if t.name == "web_search" else t for t in TOOLS]
+        self.terms = terms_of(sub_question)
         messages: list[Any] = [
             UserMessage(f"The overall question: {question}\n\nYour sub-question: {sub_question}")
         ]
@@ -191,7 +249,7 @@ class Searcher:
         for turn in range(self.budget.turns):
             if self._should_stop():  # the run was stopped: no new calls, keep what is stored
                 break
-            resp = self.llm.complete(system=system, messages=messages, tools=TOOLS, effort=self.effort)
+            resp = self.llm.complete(system=system, messages=messages, tools=tools, effort=self.effort)
             usage = usage + resp.usage
             messages.append(resp.message)
             if not resp.tool_calls:
