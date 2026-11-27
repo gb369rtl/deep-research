@@ -2,8 +2,8 @@
 #
 # With no search key and no model key set, the app starts the demo: an invented
 # corpus served inside the container and scripted models, so the first run works.
-# For real research, set a search key and a model key in the shell or in .env
-# (see .env.example) and run it again. Ports bind to localhost only: there is no login.
+# For real research, set a model key (and a search key to search the web, not only
+# pages you list) in the shell or in .env (see .env.example) and run it again. Ports bind to localhost only: there is no login.
 #
 # PostgreSQL alone, for `uv run deep-research serve`: `docker compose up -d postgres`, then
 # DEEP_RESEARCH_DSN=postgresql://postgres:research@127.0.0.1:5432/research
