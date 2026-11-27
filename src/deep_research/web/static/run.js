@@ -39,6 +39,26 @@
     });
   }
 
+  // ---- stopping ------------------------------------------------------------
+  const stopForm = document.getElementById("stop");
+  if (stopForm) {
+    stopForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const button = stopForm.querySelector("button");
+      button.disabled = true;
+      button.textContent = "Stopping…";
+      const res = await fetch(`/api/runs/${runId}/stop`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      const line = document.getElementById("status");
+      if (res.ok && body.status === "stopping" && line) {
+        // The stream reloads the page once the steps under way have returned.
+        line.textContent = "Stopping: waiting for the calls already under way to return.";
+        return;
+      }
+      location.reload();
+    });
+  }
+
   // ---- live progress -----------------------------------------------------
   if (["planning", "searching", "writing", "checking"].includes(status)) {
     const body = document.querySelector("#register tbody");
@@ -74,6 +94,11 @@
         if (kind === "gap_check") line.textContent = d.follow_ups.length ? `Coverage check: ${d.follow_ups.length} follow-up searches.` : "Coverage check: enough found. Writing.";
       });
     }
+    source.addEventListener("stop_requested", () => {
+      if (line) line.textContent = "Stopping: waiting for the calls already under way to return.";
+      const button = document.querySelector("#stop button");
+      if (button) { button.disabled = true; button.textContent = "Stopping…"; }
+    });
     source.addEventListener("status", () => { source.close(); location.reload(); });
   }
 

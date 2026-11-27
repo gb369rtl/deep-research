@@ -1,0 +1,14 @@
+{# The accession register: every search and every page read, in order. #}
+<table class="register" id="register">
+  <thead><tr><th class="num">Time</th><th>Searcher</th><th>Read</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for e in register %}
+    <tr>
+      <td class="num">{{ e.at.strftime("%H:%M:%S") }}</td>
+      <td>{{ e.data.searcher }}</td>
+      <td class="addr">{% if e.kind == "search" %}searched “{{ e.data.query }}”{% else %}{{ e.data.url }}{% endif %}</td>
+      <td>{% if e.kind == "search" %}{{ e.data.results }} results{% else %}{{ e.data.status | replace("_", " ") }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>

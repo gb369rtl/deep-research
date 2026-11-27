@@ -62,6 +62,10 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .outline .moves button { background: transparent; color: var(--ink-2); border: 1px solid var(--hair); padding: 2px 9px; min-width: 28px; min-height: 28px; }
 .plan-actions { display: flex; gap: 12px; justify-content: flex-end; }
 
+/* Stopping a run: a quiet control beside a plain statement of what it keeps. */
+.stop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin: 16px 0 8px; }
+.stop .hint { margin: 0; font-size: 13px; }
+
 /* The register: 28px rows, hairlines, tabular time, status as a word. */
 .register { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .register th { text-align: left; font-weight: 600; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--rule); }
@@ -95,6 +99,12 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .s.active { text-decoration: underline 1px var(--sigla); text-underline-offset: 4px; }
 .sigla button { font: 600 11px/1 var(--sans); color: var(--sigla); background: none; border: 0; padding: 0 1px 0 2px; cursor: pointer; vertical-align: super; }
 .sigla button[aria-pressed="true"] { text-decoration: underline; }
+.text h3 { font: 600 16px/24px var(--sans); margin: 24px 0 8px; }
+.ending { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); padding: 12px 0 4px; margin: 16px 0 8px; font: 400 16px/26px var(--sans); }
+.ending p { margin: 0 0 10px; }
+.findings { padding-left: 20px; margin: 0 0 12px; }
+.findings li { margin-bottom: 8px; max-width: 66ch; }
+.again { margin-top: 20px; }
 .errata ul { padding-left: 20px; }
 .errata .struck { text-decoration: line-through; text-decoration-color: var(--rule); }
 .errata .why { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }

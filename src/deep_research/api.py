@@ -20,10 +20,10 @@ from pydantic import BaseModel
 from . import __version__
 from .agents.supervisor import TIERS
 from .config import ROLE_LABELS
-from .service import NotReady, ResearchService
+from .service import AlreadyFinished, NotReady, ResearchService
 
 HERE = Path(__file__).resolve().parent
-FINISHED = {"done", "failed"}
+FINISHED = {"done", "failed", "stopped"}
 HISTORY = 200  # runs listed on the home page
 STATUS_WORDS = {
     "planning": "planning",
@@ -128,17 +128,34 @@ def create_app(service: ResearchService) -> FastAPI:
                 sources.append({"n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc, "fetched": p["fetched_at"], "published": p["published_date"]})
         tier = TIERS.get(run.get("tier") or "", None)
         events = store.events(run_id)
-        failure = next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {})
-        return templates.TemplateResponse(
-            request,
-            "run.html",
-            {
-                "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
-                "register": [e for e in events if e["kind"] in ("fetch", "search")], "failure": failure,
-                "settings": run.get("settings") or {},
-                "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
-            },
-        )
+        context = {
+            "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
+            "register": [e for e in events if e["kind"] in ("fetch", "search")],
+            "failure": next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {}),
+            "stopped": next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {}),
+            "stop_requested": any(e["kind"] == "stop_requested" for e in events),
+            "settings": run.get("settings") or {},
+            "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
+        }
+        if run["status"] in ("failed", "stopped"):
+            context.update(_gathered(run_id))
+        return templates.TemplateResponse(request, "run.html", context)
+
+    def _gathered(run_id: str) -> dict[str, Any]:
+        """What a run that did not finish had stored: its findings (unchecked) and the pages it read."""
+        findings = store.findings(run_id)
+        by_question: dict[str, list[dict[str, Any]]] = {}
+        numbers: dict[int, int] = {}
+        for f in findings:
+            by_question.setdefault(f["sub_question"], []).append(f)
+            for pid in f["passage_ids"]:
+                numbers.setdefault(pid, len(numbers) + 1)
+        pages = store.run_pages(run_id)
+        return {
+            "findings": list(by_question.items()), "numbers": numbers,
+            "pages_read": [{**p, "domain": urlsplit(p["url"]).netloc} for p in pages if p["status"] == "ok"],
+            "pages_unread": [p for p in pages if p["status"] != "ok"],
+        }
 
     @app.get("/api/runs/{run_id}")
     def run_json(run_id: str):
@@ -155,6 +172,23 @@ def create_app(service: ResearchService) -> FastAPI:
             raise HTTPException(400, "the plan needs at least one sub-question")
         service.approve(run_id, plan)
         return {"status": "searching", "plan": plan}
+
+    @app.post("/api/runs/{run_id}/stop", status_code=202)
+    def stop_json(run_id: str):
+        run_or_404(run_id)
+        try:
+            return {"status": service.stop(run_id)}
+        except AlreadyFinished as exc:
+            raise HTTPException(409, f"the run is already {exc.status}") from None
+
+    @app.post("/runs/{run_id}/stop")
+    def stop_form(run_id: str):
+        run_or_404(run_id)
+        try:
+            service.stop(run_id)
+        except AlreadyFinished:
+            pass  # the page shows how it ended
+        return RedirectResponse(f"/runs/{run_id}", status_code=303)
 
     @app.get("/api/passages/{passage_id}")
     def passage(passage_id: int):
