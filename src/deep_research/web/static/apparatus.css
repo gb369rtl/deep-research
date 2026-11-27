@@ -137,7 +137,8 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .sigla button { font: 600 11px/1 var(--sans); color: var(--sigla); background: none; border: 0; padding: 0 1px 0 2px; cursor: pointer; vertical-align: super; }
 .sigla button[aria-pressed="true"] { text-decoration: underline; }
 /* The source type beside each mark: small, grey, never a colour code. */
-.sigla { white-space: nowrap; }
+.tie { white-space: nowrap; }
+.sigla { display: inline-block; white-space: nowrap; line-height: 1; }  /* inline-block: the sentence's underline stops at the marks */
 .sigla .kind { font: 500 10px/1 var(--sans); color: var(--ink-2); vertical-align: super; margin: 0 3px 0 1px; cursor: help; }
 .text .hint { font: 400 14px/22px var(--sans); }
 .type { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }

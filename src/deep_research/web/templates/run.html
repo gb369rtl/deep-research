@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ run.question }} · deep research{% endblock %}
 {% block body %}
-{# The word joiner keeps a mark on the line of the word it follows. #}
 {% macro mark(pid, sentence=none) -%}
-&#8288;<sup class="sigla"><button type="button" data-passage="{{ pid }}"{% if sentence is not none %} data-sentence="{{ sentence }}"{% endif %} aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button>{% if pid in kind_of %}<span class="kind" title="{{ kind_of[pid].name }}: {{ kind_of[pid].reason }}">{{ kind_of[pid].short }}</span>{% endif %}</sup>
+<sup class="sigla"><button type="button" data-passage="{{ pid }}"{% if sentence is not none %} data-sentence="{{ sentence }}"{% endif %} aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button>{% if pid in kind_of %}<span class="kind" title="{{ kind_of[pid].name }}: {{ kind_of[pid].reason }}">{{ kind_of[pid].short }}</span>{% endif %}</sup>
+{%- endmacro %}
+{# A fact and its marks. The last word and the marks are tied, so a mark never starts a line on its own. #}
+{% macro fact(s) -%}
+{%- set parts = s.text.rsplit(" ", 1) -%}
+<span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{% if parts | length > 1 %}{{ parts[0] }} {% endif %}<span class="tie">{{ parts[-1] }}{% for pid in s.passage_ids %}{{ mark(pid, s.index) }}{% endfor %}</span></span>
 {%- endmacro %}
 {% macro type_line(lab) -%}
 <span class="type"><span class="kind-name">{{ lab.name }}</span>: {{ lab.reason }}</span>
@@ -254,8 +258,7 @@
       <p>
         {%- for s in sentences -%}
           {%- if s.kind == "fact" -%}
-            <span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{{ s.text }}</span>
-            {%- for pid in s.passage_ids -%}{{ mark(pid, s.index) }}{%- endfor %}
+            {{ fact(s) }}
           {% else -%}
             <span class="s framing">{{ s.text }}</span>
           {% endif -%}
@@ -272,8 +275,7 @@
       <p>
         {%- for s in against -%}
           {%- if s.kind == "fact" -%}
-            <span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{{ s.text }}</span>
-            {%- for pid in s.passage_ids -%}{{ mark(pid, s.index) }}{%- endfor %}
+            {{ fact(s) }}
           {% else -%}
             <span class="s framing">{{ s.text }}</span>
           {% endif -%}
