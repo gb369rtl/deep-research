@@ -16,6 +16,7 @@ from typing import Any
 
 from ..fetch.fetcher import Fetcher
 from ..llm import LLM, ToolResult, ToolResultsMessage, ToolSpec, Usage, UserMessage
+from ..labels import NAMES, label
 from ..options import RunOptions, host_of
 from ..search.providers import SearchProvider
 from ..store import Store
@@ -137,6 +138,18 @@ def sources_rule(policy: RunOptions | None, listed: int = 0) -> str:
     return ("\n\n" + " ".join(rules) + " Results from other sites are removed before you see them.") if rules else ""
 
 
+def types_rule(policy: RunOptions | None) -> str:
+    """The paragraph on source types: each result carries a type label, and the person may prefer or avoid some."""
+    text = "\n\nEach result and page carries a type label (official, research, news, reference, company, blog, forum, unknown) set by simple rules on its address and page. Treat it as a hint, not a verdict."
+    if policy is None:
+        return text
+    if policy.prefer:
+        text += f" The person prefers these types; open them first when they bear on your sub-question: {', '.join(NAMES[k] for k in policy.prefer)}."
+    if policy.avoid and not policy.mine:
+        text += f" The person avoids these types; such results are removed and such pages are not read: {', '.join(NAMES[k] for k in policy.avoid)}."
+    return text
+
+
 class Searcher:
     def __init__(
         self,
@@ -178,19 +191,22 @@ class Searcher:
         self.terms |= terms_of(query)
         results = self.search.search(query)
         removed = 0
+        kinds = {r.url: label(r.url).kind for r in results}
         if self.policy is not None and not self.policy.mine:
-            kept = [r for r in results if self.policy.permits(r.url)]
+            kept = [r for r in results if self.policy.permits(r.url) and not self.policy.avoids(kinds[r.url])]
             removed, results = len(results) - len(kept), kept
+        if self.policy is not None and self.policy.prefer:
+            results.sort(key=lambda r: kinds[r.url] not in self.policy.prefer)  # stable: preferred types first, else as ranked
         self._event("search", query=query, results=len(results), **({"removed": removed} if removed else {}))
         if not results:
             if removed:
-                return f"No results inside this run's sources ({removed} were on other sites and were removed). Try another search.", False
+                return f"No results inside this run's sources ({removed} were on other sites or of avoided types, and were removed). Try another search.", False
             return "No results.", False
         lines = []
         for i, r in enumerate(results, start=1):
             self.allowed.add(r.url)
             date = f' published="{_quote(r.published)}"' if r.published else ""
-            lines.append(f'<result n="{i}" url="{_quote(r.url)}"{date}>\n<title>{_quote(r.title)}</title>\n<snippet>{_quote(r.snippet[:500])}</snippet>\n</result>')
+            lines.append(f'<result n="{i}" url="{_quote(r.url)}" type="{kinds[r.url]}"{date}>\n<title>{_quote(r.title)}</title>\n<snippet>{_quote(r.snippet[:500])}</snippet>\n</result>')
         return "\n".join(lines), False
 
     def _fetch_page(self, url: str) -> tuple[str, bool]:
@@ -203,6 +219,10 @@ class Searcher:
             # A redirect left the run's sources: the page is not stored or shown.
             self._event("fetch", url=url, status="outside_sources", passages=0)
             return f"This address led to {host_of(page.final_url)}, outside this run's sources, so it was not read.", False
+        if self.policy is not None and page.ok and self.policy.avoids(page.source_type):
+            # Its page declared a type the person avoids (the address alone did not show it): not stored or shown.
+            self._event("fetch", url=url, status="avoided_type", passages=0)
+            return f"This page is labelled {NAMES[page.source_type]} ({page.source_reason}), a type this run avoids, so it was not read.", False
         stored = self.store.save_page(page, run_id=self.run_id, searcher=self.name, query="")
         self.pages.append({"url": url, "status": page.status, "page_id": stored.id, "title": page.title})
         self._event("fetch", url=url, status=page.status, passages=len(stored.passage_ids))
@@ -211,7 +231,7 @@ class Searcher:
         rows = self.store.passages(stored.passage_ids)
         chosen = pick_passages({pid: r["text"] for pid, r in rows.items()}, stored.passage_ids, self.terms)
         self.shown.update(chosen)
-        dates = "".join(f' {k}="{v}"' for k, v in (("published", page.published), ("modified", page.modified)) if v)
+        dates = "".join(f' {k}="{v}"' for k, v in (("type", page.source_type), ("published", page.published), ("modified", page.modified)) if v)
         body = "\n".join(f'<passage id="{pid}">\n{_quote(rows[pid]["text"])}\n</passage>' for pid in chosen)
         more = len(stored.passage_ids) - len(chosen)
         tail = f"\n({more} other passages of this page are not shown: they match your sub-question and searches less well.)" if more > 0 else ""
@@ -232,7 +252,7 @@ class Searcher:
         return kept, rejected
 
     def run(self, sub_question: str, question: str) -> SearcherReport:
-        system = SYSTEM.format(searches=self.budget.searches, pages=self.budget.pages) + sources_rule(self.policy, self.listed)
+        system = SYSTEM.format(searches=self.budget.searches, pages=self.budget.pages) + sources_rule(self.policy, self.listed) + types_rule(self.policy)
         tools = TOOLS
         if self.policy is not None and self.policy.mine:
             tools = [replace(t, description=LISTED_SEARCH) if t.name == "web_search" else t for t in TOOLS]

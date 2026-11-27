@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, labels
 from .agents.supervisor import TIERS
 from .config import ROLE_LABELS
 from .export import filename, gathered_markdown, number_citations, number_findings, report_markdown
@@ -53,6 +53,8 @@ class SourcesBody(BaseModel):
 class PlanBody(BaseModel):
     plan: list[str]
     sources: SourcesBody | None = None
+    prefer: list[str] = []  # source types (official, research, news, reference, company, blog, forum, unknown)
+    avoid: list[str] = []
 
 
 def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -83,7 +85,10 @@ def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
-    templates.env.globals.update(config=service.config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS)
+    templates.env.globals.update(
+        config=service.config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS,
+        kinds=labels.KINDS, kind_names=labels.NAMES, kind_examples=labels.EXAMPLES,
+    )
     templates.env.filters["money"] = money
     templates.env.filters["env_vars"] = env_vars_as_code
     store = service.deps.store
@@ -135,12 +140,18 @@ def create_app(service: ResearchService) -> FastAPI:
         for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
             p = passages.get(pid)
             if p:
-                sources.append({"n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc, "fetched": p["fetched_at"], "published": p["published_date"]})
+                sources.append({
+                    "n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc,
+                    "fetched": p["fetched_at"], "published": p["published_date"], "label": labels.of(p), "page_id": p["page_id"],
+                })
+        # One label per source page, counted once however many of its passages are cited.
+        source_mix = labels.mix(list({s["page_id"]: s["label"] for s in sources}.values()))
         tier = TIERS.get(run.get("tier") or "", None)
         events = store.events(run_id)
         options = RunOptions.from_dict(run.get("options"))
         context = {
             "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
+            "kind_of": {pid: labels.of(p) for pid, p in passages.items()}, "source_mix": source_mix,
             "register": [e for e in events if e["kind"] in ("fetch", "search")],
             "failure": next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {}),
             "stopped": next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {}),
@@ -164,7 +175,8 @@ def create_app(service: ResearchService) -> FastAPI:
         pages = store.run_pages(run_id)
         return {
             "findings": list(by_question.items()), "numbers": numbers,
-            "pages_read": [{**p, "domain": urlsplit(p["url"]).netloc} for p in pages if p["status"] == "ok"],
+            "kind_of": {pid: labels.of(p) for pid, p in store.passages(numbers).items()},
+            "pages_read": [{**p, "domain": urlsplit(p["url"]).netloc, "label": labels.of(p)} for p in pages if p["status"] == "ok"],
             "pages_unread": [p for p in pages if p["status"] != "ok"],
         }
 
@@ -240,8 +252,10 @@ def create_app(service: ResearchService) -> FastAPI:
         if passage_id not in rows:
             raise HTTPException(404, "no such passage")
         p = rows[passage_id]
+        kind = labels.of(p)
         return {
             "id": passage_id, "text": p["text"], "url": p["url"], "title": p["title"], "domain": urlsplit(p["url"]).netloc,
+            "source_type": kind.kind, "source_type_name": kind.name, "source_reason": kind.reason,
             "fetched_at": p["fetched_at"].isoformat() if p["fetched_at"] else None,
             "published": p["published_date"], "modified": p["modified_date"],
         }

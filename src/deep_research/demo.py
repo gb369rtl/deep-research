@@ -26,6 +26,14 @@ from .store import Store
 
 NOTICE = "This page is invented for the deep-research demo."
 
+# What each page declares about itself in its <head>, so the demo shows the source labels at work.
+HEADS = {
+    "/survey-2025": '<script type="application/ld+json">{"@type": "Dataset", "name": "Northern lake survey", "publisher": {"@type": "GovernmentOrganization", "name": "Northern Lakes Agency (invented)"}}</script>',
+    "/marina-study": '<meta name="citation_title" content="Disturbance near the new marina"><meta name="citation_journal_title" content="Journal of Invented Lakes">',
+    "/winter-count": '<script type="application/ld+json">{"@type": "NewsArticle", "headline": "Winter count of the northern population"}</script>',
+    "/forum-thread": '<script type="application/ld+json">{"@type": "DiscussionForumPosting", "headline": "Are the lake birds disappearing?"}</script>',
+}
+
 # path: (title, published, paragraphs)
 CORPUS: dict[str, tuple[str, str, list[str]]] = {
     "/survey-2025": ("Northern lake survey, 2025 results", "2025-04-02", [
@@ -58,7 +66,8 @@ class _Site:
         pages = {"/robots.txt": (200, "text/plain", b"User-agent: *\nAllow: /\n")}
         for path, (title, published, paras) in CORPUS.items():
             body = "".join(f"<p>{p}</p>" for p in paras) + f"<p><em>{NOTICE}</em></p>"
-            html = f'<!doctype html><html><head><title>{title}</title><meta property="article:published_time" content="{published}"></head><body><article><h1>{title}</h1>{body}</article></body></html>'
+            head = HEADS.get(path, "")
+            html = f'<!doctype html><html><head><title>{title}</title><meta property="article:published_time" content="{published}">{head}</head><body><article><h1>{title}</h1>{body}</article></body></html>'
             pages[path] = (200, "text/html", html.encode())
         routes = pages
 

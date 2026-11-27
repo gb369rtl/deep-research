@@ -44,9 +44,13 @@
     field("start").addEventListener("click", async (e) => {
       const items = [...plan.querySelectorAll(".text")].map((t) => t.textContent.trim()).filter(Boolean);
       const mode = document.querySelector('input[name="mode"]:checked');
+      const typed = (value) => [...document.querySelectorAll('#types input[type="radio"]:checked')]
+        .filter((r) => r.value === value).map((r) => r.name.replace("type-", ""));
       const body = {
         plan: items,
         sources: { mode: mode ? mode.value : null, urls: split("urls", /\n/), allow: split("allow", /[\n,]/), deny: split("deny", /[\n,]/) },
+        prefer: typed("prefer"),
+        avoid: typed("avoid"),
       };
       e.target.disabled = true;
       error.hidden = true;
@@ -177,9 +181,15 @@
     meta.className = "meta";
     const fetched = p.fetched_at ? new Date(p.fetched_at).toISOString().slice(0, 16).replace("T", " ") : "";
     meta.textContent = [p.domain, fetched && `fetched ${fetched} UTC`, p.published && `published ${p.published}`].filter(Boolean).join(" · ");
+    const type = document.createElement("p");
+    type.className = "type";
+    const name = document.createElement("span");
+    name.className = "kind-name";
+    name.textContent = p.source_type_name;
+    type.append(name, `: ${p.source_reason}`);
     const quote = document.createElement("blockquote");
     quote.appendChild(highlight(p.text, start, end));
-    box.append(src, meta, quote);
+    box.append(src, meta, type, quote);
     if (verdict) {
       const v = document.createElement("p");
       v.className = "verdict" + (verdict === "supported" ? "" : " sent-back");

@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from .labels import KINDS, NAMES
+
 MODES = ("web", "mine")
 MAX_URLS = 20
 MAX_DOMAINS = 30
@@ -63,6 +65,8 @@ class RunOptions:
     urls: tuple[str, ...] = ()
     allow: tuple[str, ...] = ()
     deny: tuple[str, ...] = ()
+    prefer: tuple[str, ...] = ()  # source types (labels.KINDS) opened first
+    avoid: tuple[str, ...] = ()  # source types a web run does not read
 
     @property
     def mine(self) -> bool:
@@ -74,6 +78,19 @@ class RunOptions:
         if any(on_domain(host, d) for d in self.deny):
             return False
         return not self.allow or any(on_domain(host, d) for d in self.allow)
+
+    def avoids(self, kind: str) -> bool:
+        """A web run does not read an avoided type; a run over listed pages reads every page it was given."""
+        return not self.mine and kind in self.avoid
+
+    def types_rule(self) -> str:
+        """One sentence on the run's type preferences, or nothing."""
+        bits = []
+        if self.prefer:
+            bits.append("prefers " + ", ".join(NAMES[k] for k in self.prefer))
+        if self.avoid and not self.mine:
+            bits.append("avoids " + ", ".join(NAMES[k] for k in self.avoid))
+        return "; ".join(bits)
 
     def describe(self) -> str:
         """One sentence on what the run reads, for the searcher's prompt and the report's receipt."""
@@ -88,14 +105,20 @@ class RunOptions:
         return "the web" + (", " + "; ".join(bits) if bits else "")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"mode": self.mode, "urls": list(self.urls), "allow": list(self.allow), "deny": list(self.deny)}
+        return {
+            "mode": self.mode, "urls": list(self.urls), "allow": list(self.allow), "deny": list(self.deny),
+            "prefer": list(self.prefer), "avoid": list(self.avoid),
+        }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any] | None) -> RunOptions:
         """Read options already checked by `parse_options` (from the store or the graph state)."""
         data = data or {}
         mode = data.get("mode") if data.get("mode") in MODES else "web"
-        return cls(mode, tuple(data.get("urls") or ()), tuple(data.get("allow") or ()), tuple(data.get("deny") or ()))
+        return cls(
+            mode, tuple(data.get("urls") or ()), tuple(data.get("allow") or ()), tuple(data.get("deny") or ()),
+            tuple(k for k in data.get("prefer") or () if k in KINDS), tuple(k for k in data.get("avoid") or () if k in KINDS),
+        )
 
 
 def _domains(value: Any, label: str) -> tuple[str, ...]:
@@ -120,10 +143,22 @@ def _urls(value: Any) -> tuple[str, ...]:
     return out
 
 
+def _kinds(value: Any, label: str) -> tuple[str, ...]:
+    raw = [k.lower() for k in _items(value)]
+    bad = [k for k in raw if k not in KINDS]
+    if bad:
+        raise OptionsError(f"Unknown source types to {label}: {', '.join(bad)}. The types are {', '.join(KINDS)}.")
+    return tuple(dict.fromkeys(raw))
+
+
 def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True) -> RunOptions:
     """Check what the plan editor, the API or the command line sent, and say in a sentence what is wrong."""
     body = body or {}
     sources = body.get("sources") or {}
+    prefer, avoid = _kinds(body.get("prefer"), "prefer"), _kinds(body.get("avoid"), "avoid")
+    clash = [k for k in prefer if k in avoid]
+    if clash:
+        raise OptionsError(f"A source type cannot be both preferred and avoided: {', '.join(NAMES[k] for k in clash)}.")
     mode = str(sources.get("mode") or ("web" if web_search else "mine"))
     if mode not in MODES:
         raise OptionsError("Choose either to search the web or to read only the pages you list.")
@@ -131,7 +166,7 @@ def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True) ->
         urls = _urls(sources.get("urls"))
         if not urls:
             raise OptionsError("List at least one page address to research only your own sources.")
-        return RunOptions("mine", urls)
+        return RunOptions("mine", urls, prefer=prefer, avoid=avoid)
     if not web_search:
         raise OptionsError(
             "This server has no search key, so it can only read pages you list. "
@@ -141,4 +176,4 @@ def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True) ->
     both = sorted(set(allow) & set(deny))
     if both:
         raise OptionsError(f"A site cannot be both allowed and denied: {', '.join(both)}.")
-    return RunOptions("web", (), allow, deny)
+    return RunOptions("web", (), allow, deny, prefer, avoid)

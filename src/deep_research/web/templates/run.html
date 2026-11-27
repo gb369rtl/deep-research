@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ run.question }} · deep research{% endblock %}
 {% block body %}
+{% macro mark(pid, sentence=none) -%}
+<sup class="sigla"><button type="button" data-passage="{{ pid }}"{% if sentence is not none %} data-sentence="{{ sentence }}"{% endif %} aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button>{% if pid in kind_of %}<span class="kind" title="{{ kind_of[pid].name }}: {{ kind_of[pid].reason }}">{{ kind_of[pid].short }}</span>{% endif %}</sup>
+{%- endmacro %}
+{% macro type_line(lab) -%}
+<span class="type"><span class="kind-name">{{ lab.name }}</span>: {{ lab.reason }}</span>
+{%- endmacro %}
 {% macro stop_control() -%}
 <form class="stop" id="stop" method="post" action="/runs/{{ run.id }}/stop">
   <button type="submit" class="quiet"{% if stop_requested %} disabled{% endif %}>{{ "Stopping…" if stop_requested else "Stop the run" }}</button>
@@ -64,6 +70,24 @@
       </fieldset>
     </section>
 
+    <section aria-labelledby="h-types" class="choices" id="types">
+      <h2 id="h-types">Source types</h2>
+      <p class="hint">Every page is labelled by type from simple rules on its address and page, not by a model, so a label is a guide rather than a verdict. Preferred types are opened first. Avoided types are not read in a web search; pages you list are always read.</p>
+      <table class="register types">
+        <thead><tr><th scope="col">Type</th><th scope="col">Prefer</th><th scope="col">Either</th><th scope="col">Avoid</th></tr></thead>
+        <tbody>
+        {% for kind in kinds %}
+          <tr>
+            <th scope="row">{{ kind_names[kind] }}<span class="meta">{{ kind_examples[kind] }}</span></th>
+            <td><input type="radio" name="type-{{ kind }}" value="prefer" aria-label="Prefer {{ kind_names[kind] }}"{% if kind in options.prefer %} checked{% endif %}></td>
+            <td><input type="radio" name="type-{{ kind }}" value="" aria-label="No preference for {{ kind_names[kind] }}"{% if kind not in options.prefer and kind not in options.avoid %} checked{% endif %}></td>
+            <td><input type="radio" name="type-{{ kind }}" value="avoid" aria-label="Avoid {{ kind_names[kind] }}"{% if kind in options.avoid %} checked{% endif %}></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
     <p class="plan-actions">
       <button type="button" id="start">Start the search</button>
     </p>
@@ -120,7 +144,7 @@
       {% for sub_question, items in findings %}
       <h3>{{ sub_question }}</h3>
       <ul class="findings">
-        {% for f in items %}<li>{{ f.claim }}{% for pid in f.passage_ids %}<sup class="sigla"><button type="button" data-passage="{{ pid }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{% endfor %}</li>{% endfor %}
+        {% for f in items %}<li>{{ f.claim }}{% for pid in f.passage_ids %}{{ mark(pid) }}{% endfor %}</li>{% endfor %}
       </ul>
       {% endfor %}
       {% else %}
@@ -132,7 +156,7 @@
       <h2>Pages read</h2>
       {% if pages_read %}
       <ol class="sources">
-        {% for p in pages_read %}<li><a href="{{ p.url }}" rel="noopener noreferrer">{{ p.title or p.url }}</a> <span class="meta">{{ p.domain }} · fetched {{ p.fetched_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if p.published_date %} · published {{ p.published_date }}{% endif %}</span><span class="print-url">{{ p.url }}</span></li>{% endfor %}
+        {% for p in pages_read %}<li><a href="{{ p.url }}" rel="noopener noreferrer">{{ p.title or p.url }}</a> <span class="meta">{{ p.domain }} · fetched {{ p.fetched_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if p.published_date %} · published {{ p.published_date }}{% endif %}</span>{{ type_line(p.label) }}<span class="print-url">{{ p.url }}</span></li>{% endfor %}
       </ol>
       {% else %}
       <p>No page had been read and stored.</p>
@@ -197,7 +221,7 @@
         {%- for s in sentences -%}
           {%- if s.kind == "fact" -%}
             <span class="s" id="s-{{ s.index }}" data-verdict="{{ s.check.verdict if s.check else '' }}" data-quote="{{ s.check.quote_passage if s.check and s.check.quote_found else '' }}:{{ s.check.quote_start if s.check else '' }}:{{ s.check.quote_end if s.check else '' }}">{{ s.text }}</span>
-            {%- for pid in s.passage_ids -%}<sup class="sigla"><button type="button" data-passage="{{ pid }}" data-sentence="{{ s.index }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{%- endfor %}
+            {%- for pid in s.passage_ids -%}{{ mark(pid, s.index) }}{%- endfor %}
           {% else -%}
             <span class="s framing">{{ s.text }}</span>
           {% endif -%}
@@ -211,7 +235,7 @@
       <h2>Where sources disagree</h2>
       {% for d in report.disagreements %}
       <p><strong>{{ d.topic }}.</strong>
-        {% for p in d.positions %}{{ p.claim }}{% for pid in p.passage_ids %}<sup class="sigla"><button type="button" data-passage="{{ pid }}" aria-label="Show passage {{ numbers[pid] }}">{{ numbers[pid] }}</button></sup>{% endfor %}{% if not loop.last %} By contrast, {% endif %}{% endfor %}</p>
+        {% for p in d.positions %}{{ p.claim }}{% for pid in p.passage_ids %}{{ mark(pid) }}{% endfor %}{% if not loop.last %} By contrast, {% endif %}{% endfor %}</p>
       {% endfor %}
     </section>
     {% endif %}
@@ -231,9 +255,10 @@
 
     <section id="sources">
       <h2>Sources</h2>
+      <p class="hint">Each source is labelled by type from simple rules on its address and page, not by a model. The labels are a guide to what kind of source it is, not a verdict on whether it is right.</p>
       <ol class="sources">
         {% for src in sources %}
-        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span><span class="print-url">{{ src.url }}</span></li>
+        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}<span class="print-url">{{ src.url }}</span></li>
         {% endfor %}
       </ol>
     </section>
@@ -248,7 +273,8 @@
           <tr><th>First draft</th><td>{{ chk.first_round.supported }} of {{ chk.first_round.facts }} facts fully supported, {{ chk.first_round.partial }} partly, {{ chk.first_round.unsupported }} not</td></tr>
           <tr><th>Released</th><td>{{ chk.released.facts }} facts, all supported by their cited passages; {{ chk.removed }} removed after {{ chk.rounds }} repair rounds</td></tr>
           {% endif %}
-          <tr><th>Read</th><td>{{ options.describe() }}</td></tr>
+          <tr><th>Read</th><td>{{ options.describe() | replace("the web", "the demo corpus" if settings.mode == "demo" else "the web") }}{% if options.types_rule() %}; {{ options.types_rule() }}{% endif %}</td></tr>
+          {% if source_mix %}<tr><th>Sources cited</th><td>{% for kind, n in source_mix %}{{ n }} {{ kind_names[kind] }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
           {% if pages_unread %}<tr><th>Could not read</th><td><ul class="unread">{% for p in pages_unread %}<li><span class="addr">{{ p.url }}</span> <span class="meta">{{ p.status | replace("_", " ") }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
           {% if settings.mode == "demo" %}
           <tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>
