@@ -143,7 +143,8 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         run_id = state["run_id"]
         deps.check_stop(run_id)
         deps.store.update_run(run_id, status="checking")
-        finding_passages = {pid for r in state.get("reports", []) for f in r["findings"] for pid in f["passage_ids"]}
+        remap = {int(k): v for k, v in (state["draft"].get("remapped") or {}).items()}
+        finding_passages = {remap.get(pid, pid) for r in state.get("reports", []) for f in r["findings"] for pid in f["passage_ids"]}
         draft, usage = check_and_repair(deps, run_id, state["draft"], finding_passages, rounds)
         return {"draft": draft, "usage": deps.spend(run_id, usage)}
 
@@ -163,6 +164,7 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "disagreements": draft.get("disagreements", []),
             "not_found": draft.get("not_found", []),
             "could_not_confirm": draft.get("could_not_confirm", []),
+            "copies": draft.get("copies", []),  # syndicated copies, each under the original the report cites
             "dropped_without_citation": draft.get("dropped", []),
             "check": draft.get("check"),
             "searchers": [

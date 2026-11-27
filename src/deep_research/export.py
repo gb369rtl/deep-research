@@ -64,7 +64,7 @@ def _source_line(n: int, pid: int, p: dict[str, Any]) -> str:
     return f"{n}. [{title}]({_url(p['url'])}) — {'; '.join(b for b in bits if b)}. Passage {pid}."
 
 
-def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]]) -> list[str]:
+def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]], copies: list[dict[str, Any]] | None = None) -> list[str]:
     out = ["## Sources", "", "Source types come from simple rules on each address and page, not from a model: a guide, not a verdict.", ""]
     for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
         p = passages.get(pid)
@@ -72,7 +72,11 @@ def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]]) -> li
             out.append(f"{n}. Passage {pid} (no longer in the store).")
             continue
         kind = labels.of(p)
-        out += [_source_line(n, pid, p), f"{' ' * (len(str(n)) + 2)}Type: {kind.name} ({esc(kind.reason)})."]
+        pad = " " * (len(str(n)) + 2)
+        out += [_source_line(n, pid, p), f"{pad}Type: {kind.name} ({esc(kind.reason)})."]
+        group = next((c for c in copies or [] if c["page_id"] == p.get("page_id")), None)
+        if group:
+            out.append(f"{pad}Also found at {', '.join(_url(c['url']) for c in group['copies'])}, with the same text; cited here because {esc(group['why'])}.")
     return out + [""]
 
 
@@ -140,7 +144,7 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
     if not report.get("not_found") and not report.get("could_not_confirm"):
         out += ["Nothing: every planned point was found, and every sentence passed its check.", ""]
 
-    out += _sources(numbers, passages)
+    out += _sources(numbers, passages, report.get("copies"))
 
     out += ["## How this was made", ""]
     plan = report.get("plan") or []

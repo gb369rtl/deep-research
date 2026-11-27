@@ -32,6 +32,8 @@ HEADS = {
     "/marina-study": '<meta name="citation_title" content="Disturbance near the new marina"><meta name="citation_journal_title" content="Journal of Invented Lakes">',
     "/winter-count": '<script type="application/ld+json">{"@type": "NewsArticle", "headline": "Winter count of the northern population"}</script>',
     "/forum-thread": '<script type="application/ld+json">{"@type": "DiscussionForumPosting", "headline": "Are the lake birds disappearing?"}</script>',
+    # A syndicated copy of the survey: it names the original as canonical, so the report cites the original.
+    "/gazette/survey-republished": '<link rel="canonical" href="/survey-2025"><script type="application/ld+json">{"@type": "NewsArticle"}</script>',
 }
 
 # path: (title, published, paragraphs)
@@ -54,6 +56,10 @@ CORPUS: dict[str, tuple[str, str, list[str]]] = {
         "Another replied that numbers further up the shore looked normal to them.",
     ]),
 }
+CORPUS["/gazette/survey-republished"] = (
+    "Northern lake survey, 2025 results (republished)", "2025-04-09",
+    [*CORPUS["/survey-2025"][2], "Republished by the Lakeside Gazette, an invented paper, with the survey's permission."],
+)
 PLAN = [
     "What do the spring nesting surveys show about the trend?",
     "Has the new marina affected nesting nearby?",
@@ -112,16 +118,20 @@ def _searcher() -> ScriptedLLM:
         sub_q = req.messages[0].text.split("Your sub-question:", 1)[1].strip()
         if not results:
             return Turn(tool_calls=[("web_search", {"query": sub_q})])
-        last = results[-1].results[0].content
-        if len(results) == 1:
-            urls = re.findall(r'url="([^"]+)"', last)
-            return Turn(tool_calls=[("fetch_page", {"url": urls[0]})] if urls else [("finish", {"findings": [], "gaps": [sub_q]})])
-        found = re.findall(r'<passage id="(\d+)">\n(.+?)\n</passage>', last, re.S)
+        search = results[0].results[0].content
+        hits = re.findall(r'url="([^"]+)" type="\w+"[^>]*>\n<title>(.*?)</title>', search)
+        if not hits:
+            return Turn(tool_calls=[("finish", {"findings": [], "gaps": [sub_q]})])
+        # Open the first result, and the second too when its title starts like the first's (the same story elsewhere).
+        to_open = [hits[0][0]] + [u for u, t in hits[1:2] if t.startswith(hits[0][1])]
+        if len(results) - 1 < len(to_open):
+            return Turn(tool_calls=[("fetch_page", {"url": to_open[len(results) - 1]})])
         findings = []
-        for pid, text in found[:1]:
-            # The passage starts with the page title on its own line; take the first real sentence.
-            body = next((line for line in text.splitlines() if line.count(" ") > 6), text)
-            findings.append({"claim": body.split(". ")[0].strip().rstrip(".") + ".", "passage_ids": [int(pid)]})
+        for opened in results[1:]:
+            for pid, text in re.findall(r'<passage id="(\d+)">\n(.+?)\n</passage>', opened.results[0].content, re.S)[:1]:
+                # The passage starts with the page title on its own line; take the first real sentence.
+                body = next((line for line in text.splitlines() if line.count(" ") > 6), text)
+                findings.append({"claim": body.split(". ")[0].strip().rstrip(".") + ".", "passage_ids": [int(pid)]})
         return Turn(tool_calls=[("finish", {"findings": findings, "gaps": []})])
 
     return ScriptedLLM(turn, model="demo-searcher")
