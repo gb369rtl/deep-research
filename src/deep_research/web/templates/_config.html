@@ -13,7 +13,7 @@
   <h2 id="h-config" class="label">{{ "This server researches with" if config.ready else "Not ready to research yet" }}</h2>
   {% if not config.ready %}
   <ul class="problems" id="problems">
-    {% for p in config.problems %}<li>{{ p }}</li>{% endfor %}
+    {% for p in config.problems %}<li>{{ p | env_vars }}</li>{% endfor %}
   </ul>
   <p class="hint">Set the variables in the shell that starts the server (or in <code>.env</code> for Docker), then restart it.</p>
   {% endif %}

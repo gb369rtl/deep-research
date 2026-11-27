@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 from pydantic import BaseModel
 
 from . import __version__
@@ -58,12 +60,21 @@ def money(value: float | None) -> str:
     return f"${value:.2f}"
 
 
+_ENV_VAR = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
+
+
+def env_vars_as_code(text: str) -> Markup:
+    """Set the names of environment variables in a sentence as code, so they can be copied exactly."""
+    return Markup(_ENV_VAR.sub(lambda m: f"<code>{m.group(0)}</code>", str(escape(text))))
+
+
 def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
     templates.env.globals.update(config=service.config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS)
     templates.env.filters["money"] = money
+    templates.env.filters["env_vars"] = env_vars_as_code
     store = service.deps.store
 
     def run_or_404(run_id: str) -> dict[str, Any]:

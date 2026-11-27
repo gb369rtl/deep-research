@@ -55,9 +55,9 @@ def _run_server(make_service, host: str, port: int, banner: str) -> int:
     except psycopg.OperationalError as exc:
         return _database_down(exc)
     cfg = service.config
-    print(banner.format(url=f"http://{host}:{port}/"))
+    print(banner.format(url=f"http://{host}:{port}/"), flush=True)
     if cfg.mode == "live":
-        print(f"  search: {cfg.search}", *(f"  {r.role}: {r.spec}" for r in cfg.roles), sep="\n")
+        print(f"  search: {cfg.search}", *(f"  {r.role}: {r.spec}" for r in cfg.roles), sep="\n", flush=True)
     for problem in cfg.problems:
         print(f"  not ready: {problem}", file=sys.stderr)
     uvicorn.run(create_app(service), host=host, port=port, log_level="warning")
