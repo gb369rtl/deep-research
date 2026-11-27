@@ -4,6 +4,7 @@
     deep-research demo                                     the web app on an invented corpus; no keys
     deep-research ask "question" [--yes] [--sources URL ...] one run in the terminal; prints the report
     deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
+    deep-research eval consistency --k 3 --n 5             run each question k times; how much do the runs agree?
 
 Settings come from the environment: DEEP_RESEARCH_DSN (PostgreSQL), DEEP_RESEARCH_SEARCH
 (tavily, exa or brave, with its key), and the model keys. Models per role default to
@@ -190,6 +191,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
     from .eval import questions as qs
     from .llm import make_llm
+    from .options import RunOptions
     from .service import deps_from_env
 
     out = Path(args.out)
@@ -202,10 +204,16 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if args.step in ("judge", "ablate") and not args.judge:
         sys.exit("--judge is required: a model from a different family than the checker, as provider:model")
     deps = deps_from_env(_roles(args))
+    options = RunOptions(spend_cap_usd=args.spend_cap) if args.spend_cap else None
     if args.step == "run":
         from .eval.run import run_questions
 
-        run_questions(qs.load(out / "questions.jsonl"), deps, out)
+        run_questions(qs.load(out / "questions.jsonl"), deps, out, options=options)
+    elif args.step == "consistency":
+        from .eval.consistency import repeat_runs, summarize_consistency
+
+        repeat_runs(qs.load(out / "questions.jsonl")[: args.n], deps, out, args.k, options=options)
+        print(json.dumps(summarize_consistency(deps.store, out), indent=2))
     elif args.step == "judge":
         from .eval.run import judge_runs
 
@@ -276,10 +284,12 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--host", default="127.0.0.1")
     demo.add_argument("--port", type=int, default=8000)
     demo.set_defaults(func=cmd_demo)
-    ev = sub.add_parser("eval", help="measure: questions, run, judge, ablate, planted, calibrate")
-    ev.add_argument("step", choices=["questions", "run", "judge", "ablate", "planted", "calibrate"])
+    ev = sub.add_parser("eval", help="measure: questions, run, judge, ablate, planted, calibrate, consistency")
+    ev.add_argument("step", choices=["questions", "run", "judge", "ablate", "planted", "calibrate", "consistency"])
     ev.add_argument("--out", default="eval/latest", help="directory for this evaluation")
-    ev.add_argument("--n", type=int, default=20, help="questions: FRAMES sample size; planted: number of pairs")
+    ev.add_argument("--n", type=int, default=20, help="questions: FRAMES sample size; planted: number of pairs; consistency: the first N questions")
+    ev.add_argument("--k", type=int, default=3, help="consistency: runs per question")
+    ev.add_argument("--spend-cap", type=float, metavar="USD", help="run and consistency: stop any one run before it could pass this many US dollars")
     ev.add_argument("--own", help="questions: a JSON Lines file of your own questions")
     ev.add_argument(
         "--judge",
