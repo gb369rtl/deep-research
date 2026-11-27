@@ -15,7 +15,8 @@ from typing import Any
 from langgraph.graph import END, StateGraph
 
 from .agents.checker import check_all, repair
-from .graph import Deps, RunStopped, State, usage_row
+from .costs import RunStopped
+from .graph import Deps, State, usage_row
 from .options import RunOptions
 
 MAX_CITATIONS = 3
@@ -56,6 +57,8 @@ def check_and_repair(
     the usage rows.
     """
     sentences = [dict(s) for s in draft["sentences"]]
+    # In a run, every call is metered and capped; the ablation re-checks finished runs off the books.
+    llm_for = (lambda role: deps.model(run_id, role)) if record else deps.llm_for
     if rounds is None:
         return {**draft, "sentences": sentences, "could_not_confirm": [], "check": None}, []
     cited = {pid for s in sentences for pid in s["passage_ids"]}
@@ -69,10 +72,9 @@ def check_and_repair(
         if not pending:
             break
         if deps.stopping(run_id):
-            deps.spend(run_id, usage)
             raise RunStopped(run_id)
         claims = [(sentences[i]["claim"], {pid: texts[pid] for pid in sentences[i]["passage_ids"] if pid in texts}) for i in pending]
-        verdicts = check_all(deps.llm_for, claims)
+        verdicts = check_all(llm_for, claims)
         failed = []
         for i, v in zip(pending, verdicts, strict=True):
             s = sentences[i]
@@ -96,7 +98,7 @@ def check_and_repair(
             pending = failed
             break
         items = [{"index": i, "text": sentences[i]["text"], "passage_ids": sentences[i]["passage_ids"], **{k: sentences[i]["check"][k] for k in ("verdict", "reason")}} for i in failed]
-        repairs, u = repair(deps.llm_for("writer"), items, texts)
+        repairs, u = repair(llm_for("writer"), items, texts)
         usage.append(usage_row("writer", u))
         by_index = {r["index"]: r for r in repairs if r.get("index") in failed}
         pending = []

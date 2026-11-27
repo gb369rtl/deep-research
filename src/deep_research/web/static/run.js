@@ -8,10 +8,26 @@
   // ---- plan editor -------------------------------------------------------
   const plan = document.getElementById("plan");
   if (plan) {
-    const renumber = () => plan.querySelectorAll("li").forEach((li, i) => {
-      li.querySelector(".num").textContent = `1.${i + 1}`;
-      li.querySelector(".text").setAttribute("aria-label", `Sub-question ${i + 1}`);
-    });
+    // The estimate follows the plan's size: one searcher per line, and one more when looking for evidence against.
+    const estimate = document.getElementById("estimate");
+    const dollars = (v) => (v > 0 && v < 0.01 ? "<$0.01" : `$${v.toFixed(2)}`);
+    const updateEstimate = () => {
+      if (!estimate || estimate.dataset.standIn) return;
+      const d = estimate.dataset;
+      const against = document.getElementById("contested");
+      const n = plan.querySelectorAll("li").length + (against && against.checked ? 1 : 0);
+      const typical = Number(d.spent) + Number(d.fixed) + n * Number(d.per);
+      const full = Math.max(Number(d.spent) + Number(d.fixedFull) + (n + Number(d.followUps)) * Number(d.perFull), typical);
+      estimate.querySelector("[data-typical]").textContent = dollars(typical);
+      estimate.querySelector("[data-full]").textContent = dollars(full);
+    };
+    const renumber = () => {
+      plan.querySelectorAll("li").forEach((li, i) => {
+        li.querySelector(".num").textContent = `1.${i + 1}`;
+        li.querySelector(".text").setAttribute("aria-label", `Sub-question ${i + 1}`);
+      });
+      updateEstimate();
+    };
     plan.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-move]");
       if (!btn) return;
@@ -41,7 +57,7 @@
     if (examples) examples.addEventListener("click", () => { field("urls").value = examples.dataset.urls.split(" ").join("\n"); });
 
     const contested = field("contested");
-    if (contested) contested.addEventListener("change", () => { field("against-line").hidden = !contested.checked; });
+    if (contested) contested.addEventListener("change", () => { field("against-line").hidden = !contested.checked; updateEstimate(); });
 
     const error = field("plan-error");
     field("start").addEventListener("click", async (e) => {
@@ -56,6 +72,7 @@
         avoid: typed("avoid"),
         contested: contested ? contested.checked : null,
         against: field("against") ? field("against").value.trim() : "",
+        spend_cap_usd: field("cap") && field("cap").value.trim() ? Number(field("cap").value) : null,
       };
       e.target.disabled = true;
       error.hidden = true;

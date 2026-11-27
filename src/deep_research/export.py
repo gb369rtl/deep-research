@@ -150,7 +150,12 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
         f, r = check["first_round"], check["released"]
         out.append(f"- First draft: {f['supported']} of {f['facts']} facts fully supported, {f['partial']} partly, {f['unsupported']} not.")
         out.append(f"- Released: {r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds.")
-    out.append(f"- Read {esc(RunOptions.from_dict(run.get('options')).describe())}.")
+    opts = RunOptions.from_dict(run.get("options"))
+    out.append(f"- Read {esc(opts.describe())}.")
+    if opts.estimate:
+        out.append(f"- Estimated before the search: about {money(opts.estimate[0])}, up to {money(opts.estimate[1])} at the full budget.")
+    if opts.spend_cap_usd:
+        out.append(f"- Spend cap: {money(opts.spend_cap_usd)}.")
     made = _made_with(settings)
     if made and settings.get("mode") != "demo":
         out.append(f"- {made}")
@@ -189,6 +194,36 @@ def gathered_markdown(
         out += ["", f"{unread} more {'address was' if unread == 1 else 'addresses were'} tried and could not be read."]
     out += ["", f"Cost so far: {_cost(run)}."]
     return "\n".join(out).rstrip() + "\n"
+
+
+STAGE_WORDS = {"planning": "planning", "awaiting_plan": "waiting for your plan", "searching": "searching", "writing": "writing", "checking": "checking"}
+
+
+def money(value: float | None) -> str:
+    """Cost as a reader wants it: unknown is a dash, and a fraction of a cent is not rounded to nothing."""
+    if value is None:
+        return "—"
+    if 0 < value < 0.01:
+        return "<$0.01"
+    return f"${value:.2f}"
+
+
+def ending(run: dict[str, Any], events: list[dict[str, Any]]) -> str:
+    """One sentence on how a run that did not finish ended."""
+    if run["status"] == "failed":
+        stage = next((e["data"].get("stage") for e in reversed(events) if e["kind"] == "failed"), "")
+        return f"Failed{' while ' + stage if stage else ''}: {run.get('error') or 'an error'}"
+    stop = next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {})
+    stage = STAGE_WORDS.get(stop.get("stage", ""), stop.get("stage", ""))
+    when = f", {run['finished_at']:%Y-%m-%d %H:%M} UTC" if run.get("finished_at") else ""
+    if stop.get("by") == "restart":
+        return f"Stopped: the server restarted while this run was {stage}{when}."
+    if stop.get("by") == "cap":
+        return (
+            f"Stopped at the spend cap{' while ' + stage if stage else ''}{when}: the next {stop.get('role', 'model')} call could have cost "
+            f"up to {money(stop.get('next'))}, which would have taken the run past its {money(stop.get('cap'))} cap ({money(stop.get('spent'))} spent)."
+        )
+    return f"Stopped at your request{' while ' + stage if stage else ''}{when}."
 
 
 def filename(run: dict[str, Any]) -> str:

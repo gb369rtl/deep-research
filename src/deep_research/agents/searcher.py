@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..costs import RunStopped
 from ..fetch.fetcher import Fetcher
 from ..llm import LLM, ToolResult, ToolResultsMessage, ToolSpec, Usage, UserMessage
 from ..labels import NAMES, label
@@ -277,7 +278,10 @@ class Searcher:
         for turn in range(self.budget.turns):
             if self._should_stop():  # the run was stopped: no new calls, keep what is stored
                 break
-            resp = self.llm.complete(system=system, messages=messages, tools=tools, effort=self.effort)
+            try:
+                resp = self.llm.complete(system=system, messages=messages, tools=tools, effort=self.effort)
+            except RunStopped:  # the next call could pass the run's spend cap: stop here, keep what is stored
+                break
             usage = usage + resp.usage
             messages.append(resp.message)
             if not resp.tool_calls:

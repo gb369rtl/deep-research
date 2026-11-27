@@ -86,10 +86,14 @@ class ResearchService:
     def _stopped(self, run_id: str, by: str) -> None:
         """Mark the run stopped with what it spent so far. Called with the lock held."""
         run = self.deps.store.run(run_id) or {}
-        rows = self.deps.spent.get(run_id, [])
+        rows = self.deps.usage_so_far(run_id)
         by_role, total = summarise_usage(rows) if rows else ({}, None)
+        data: dict[str, Any] = {"stage": run.get("status", ""), "by": by}
+        hit = self.deps.meters[run_id].hit if run_id in self.deps.meters else None
+        if hit is not None:  # the spend cap stopped it, not the person
+            data |= {"by": "cap", "cap": hit.cap, "spent": hit.spent, "next": hit.next_call, "role": hit.role}
         if self.deps.store.stop_run(run_id, usage=by_role, cost_usd=total):
-            self.deps.store.event(run_id, "stopped", {"stage": run.get("status", ""), "by": by})
+            self.deps.store.event(run_id, "stopped", data)
 
     def _background(self, run_id: str, work: Callable[[], Any]) -> None:
         def target() -> None:
@@ -105,13 +109,12 @@ class ResearchService:
                 elif error is not None:
                     run = self.deps.store.run(run_id) or {}
                     stage = str(run.get("status") or "").replace("_", " ")
-                    rows = self.deps.spent.get(run_id, [])
+                    rows = self.deps.usage_so_far(run_id)
                     by_role, total = summarise_usage(rows) if rows else ({}, None)
                     self.deps.store.update_run(run_id, status="failed", error=explain(error, stage), usage=by_role or None, cost_usd=total)
                     self.deps.store.event(run_id, "failed", {"stage": stage, "detail": technical(error)})
                 if (self.deps.store.run(run_id) or {}).get("status") in FINISHED:
-                    self.deps.spent.pop(run_id, None)
-                    self.deps.stops.discard(run_id)
+                    self.deps.forget(run_id)
 
         t = threading.Thread(target=target, name=f"research-{run_id}", daemon=True)
         with self._lock:
@@ -154,8 +157,7 @@ class ResearchService:
             if run_id in self._running:
                 return "stopping"
             self._stopped(run_id, by="you")
-            self.deps.spent.pop(run_id, None)
-            self.deps.stops.discard(run_id)
+            self.deps.forget(run_id)
             return "stopped"
 
     def wait(self, run_id: str, timeout: float = 60) -> None:

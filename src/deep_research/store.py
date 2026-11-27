@@ -188,6 +188,20 @@ class Store:
                 (limit,),
             ).fetchall()
 
+    def recorded_costs(self, models: dict[str, str], limit: int = 20) -> list[tuple[float, int]]:
+        """(cost, searchers) of the latest finished real runs that used exactly these models, for the estimate."""
+        with self._conn() as db:
+            rows = db.execute(
+                """
+                select cost_usd, jsonb_array_length(coalesce(report->'searchers', '[]'::jsonb)) as searchers
+                from runs where status = 'done' and cost_usd is not null and settings->>'mode' = 'live'
+                  and settings->'models' = %s::jsonb
+                order by finished_at desc limit %s
+                """,
+                (json.dumps(models), limit),
+            ).fetchall()
+        return [(r["cost_usd"], r["searchers"]) for r in rows]
+
     def count_runs(self) -> int:
         with self._conn() as db:
             return db.execute("select count(*) as n from runs").fetchone()["n"]

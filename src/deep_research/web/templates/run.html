@@ -99,6 +99,23 @@
       </table>
     </section>
 
+    <section aria-labelledby="h-cost" class="choices" id="cost">
+      <h2 id="h-cost">Cost</h2>
+      {% if estimate and estimate.stand_in %}
+      <p class="estimate" id="estimate" data-stand-in="true"><strong>$0.00</strong>: the scripted stand-in models cost nothing.</p>
+      {% elif estimate %}
+      <p class="estimate" id="estimate" data-spent="{{ estimate.spent }}" data-per="{{ estimate.per_question }}" data-per-full="{{ estimate.per_question_full }}" data-fixed="{{ estimate.fixed }}" data-fixed-full="{{ estimate.fixed_full }}" data-follow-ups="{{ estimate.follow_ups }}">
+        Estimate: about <strong data-typical>{{ estimate.typical(n_planned) | money }}</strong> for this plan, and up to <strong data-full>{{ estimate.full(n_planned) | money }}</strong> if every searcher uses its whole budget and a follow-up wave runs. Model calls only; the search provider bills separately.
+      </p>
+      <p class="hint">{{ estimate.basis }} Planning has cost {{ estimate.spent | money }} so far.</p>
+      {% else %}
+      <p class="hint">No estimate: {{ no_estimate }}</p>
+      {% endif %}
+      <label class="cap-label" for="cap">Spend cap, in US dollars</label>
+      <p class="money"><span aria-hidden="true">$</span><input id="cap" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="no cap"{% if options.spend_cap_usd %} value="{{ options.spend_cap_usd }}"{% endif %} aria-describedby="cap-hint"></p>
+      <p class="hint" id="cap-hint">Before each model call the run reserves the most that call could cost: its prompt and its whole output allowance. If that could take the run past the cap, it stops there and keeps what it gathered, as if you had pressed Stop. The cap includes what planning has cost.</p>
+    </section>
+
     <p class="plan-actions">
       <button type="button" id="start">Start the search</button>
     </p>
@@ -111,6 +128,7 @@
 <main class="single wide">
   <h1 class="question">{{ run.question }}</h1>
   <p class="status-line" id="status">{% if stop_requested %}Stopping: waiting for the calls already under way to return.{% else %}{{ run.status | replace("_", " ") | capitalize }}.{% endif %}</p>
+  {% if options.spend_cap_usd %}<p class="hint">Spend cap {{ options.spend_cap_usd | money }}: the run stops before any model call that could take it past that, and keeps what it gathered.</p>{% endif %}
   {{ stop_control() }}
   <section aria-labelledby="h-reg">
     <h2 id="h-reg">Accession register</h2>
@@ -141,6 +159,8 @@
     {% if run.status == "failed" %}
       <p><strong>Failed{% if stage %} while {{ stage | replace("_", " ") }}{% endif %}.</strong> {{ run.error }}</p>
       {% if failure.detail %}<details class="detail"><summary>Technical detail</summary><p><code>{{ failure.detail }}</code></p></details>{% endif %}
+    {% elif stopped.by == "cap" %}
+      <p><strong>Stopped at your spend cap</strong>{% if stage %} while {{ status_words.get(stage, stage) }}{% endif %}. The next {{ stopped.role }} call could have cost up to {{ stopped.next | money }}, which would have taken the run past your {{ stopped.cap | money }} cap ({{ stopped.spent | money }} spent). {% if stage in ("writing", "checking") %}The report was not finished, so only{% else %}No report was written; only{% endif %} what the searchers gathered is kept.</p>
     {% elif stopped.by == "restart" %}
       <p><strong>Stopped.</strong> The server restarted while this run was {{ status_words.get(stage, stage) }}. A run's progress lives in the server's memory, so it could not go on; everything it had stored is below.</p>
     {% else %}
@@ -187,6 +207,8 @@
           <tr><th>Plan</th><td>{{ (run.plan or []) | length }} sub-questions{% if run.tier %}; judged {{ run.tier }}{% endif %}</td></tr>
           <tr><th>Read</th><td>{{ options.describe() }}</td></tr>
           <tr><th>Cost so far</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
+          {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
           {% if run.finished_at %}<tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>{% endif %}
           {% if settings.mode == "demo" %}<tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>{% endif %}
         </tbody>
@@ -316,6 +338,8 @@
           <tr><th>Models</th><td>{% for role, spec in settings.models.items() %}{{ role_labels[role] | lower }} {{ spec }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
           {% endif %}
           <tr><th>Cost</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
+          {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>
         </tbody>
       </table>
