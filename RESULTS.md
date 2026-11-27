@@ -2,6 +2,30 @@
 
 Only measured numbers go in this file. Anything not yet measured says so, with the reason.
 
+## First runs with real models (2026-11-27)
+
+One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.
+
+Question: *How has the US federal minimum wage changed since 1938, and what does the evidence say about its effect on employment?* (`--prefer official --contested`).
+
+| Run | Models | Spend cap | What happened | Cost |
+|---|---|---:|---|---:|
+| 1 | Opus 5.5 in every role but the checker (Haiku 5.5) | $2.40 | 8 sub-questions and a follow-up wave; stopped at the cap while still searching, before any writing. Findings kept, unchecked. | $2.01 |
+| 2 | Opus 5.5 supervisor and writer; Haiku 5.5 searchers and checker | $0.45 | Searching cost $0.11; stopped before writing, because the writer call's worst case ($0.95) would have passed the cap. | $0.11 |
+| 3 | as run 2 | $1.10 | Wrote the report; the first check round passed 75 of 91 facts; stopped at the cap before the repair round, and **lost the checked draft** (shown only the findings). A bug, fixed the same day (README, departures). | $0.83 |
+| 4 | as run 2, after the fix | $1.10 | Wrote the report; the first check round passed **114 of 137 facts** (83%); stopped at the cap before repair, and released the report with the 114 checked facts and the 23 unrepaired ones listed under "Not confirmed". | $0.94 |
+
+**What these runs show:**
+- **Reading only the listed pages works.** Every run read only the six pages; all 59 citations in run 4 point to them (50 to Wikipedia, 9 to the Department of Labor and BLS).
+- **The source labels came out as the rules intend:** Wikipedia pages as "reference", the DOL and BLS pages as "official".
+- **The contested-question rule fired.** The supervisor judged the question contested, one searcher looked for the strongest evidence against the main finding, and the report has an "Evidence against" section with it (the CBO's job-loss estimate for a $15 minimum, Neumark and Wascher's review, a New York study), and a "Where sources disagree" section.
+- **The spend cap stops before passing, every time,** and says which call it refused and why. Its worst-case reservations are large: a writer call at Opus 5.5 prices reserved up to $0.95, about three times what the whole writing step then cost.
+- **The estimate before the search was low.** Run 4 was estimated at "about $0.43, up to $1.00"; it cost $0.94 before stopping, with the repair round still to come.
+- **The first check round failed 17% of the cited facts** (23 of 137; run 3: 16 of 91). This is the checker's (Haiku 5.5's) judgement, not audited by a person, and the repair rounds that would have tried to fix them did not run.
+- **Two smaller faults the runs exposed, both fixed:** the receipt said "Search: tavily" for a run that read only listed pages, and "Cost: not known" because Haiku 5.5's cache prices were missing from the price table.
+
+Reproduce run 4 (needs only `ANTHROPIC_API_KEY`; start PostgreSQL first, as in Quick start): `uv run deep-research ask "<the question>" --sources <the six URLs> --prefer official --contested --spend-cap 1.10 --supervisor anthropic:claude-opus-5-5 --searcher anthropic:claude-haiku-5-5 --writer anthropic:claude-opus-5-5 --checker anthropic:claude-haiku-5-5 --yes`. With a cap of about $1.60 the repair rounds would run as well.
+
 ## Where things stand (2026-11-20)
 
 The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate.
