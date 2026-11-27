@@ -3,10 +3,13 @@
 <main class="single">
   <form class="ask" method="post" action="/runs">
     <label for="q">Question</label>
-    <textarea id="q" name="question" rows="3" required placeholder="What does the evidence say about…"></textarea>
+    <textarea id="q" name="question" rows="3" required placeholder="What does the evidence say about…"{% if not config.ready %} aria-describedby="problems"{% endif %}>{{ question }}</textarea>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
     <p class="hint">A plan appears first, and you can change it before any searching starts. The report cites a stored passage for every fact, and a separate check reads each one.</p>
-    <button type="submit">Plan the research</button>
+    <button type="submit"{% if not config.ready %} disabled{% endif %}>Plan the research</button>
   </form>
+
+  {% include "_config.html" %}
 
   {% if runs %}
   <h2>Earlier questions</h2>
