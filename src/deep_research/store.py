@@ -33,6 +33,7 @@ create table if not exists runs (
     started_at   timestamptz not null default now(),
     finished_at  timestamptz
 );
+alter table runs add column if not exists options jsonb;
 create table if not exists pages (
     id             bigserial primary key,
     url            text not null,
@@ -141,7 +142,7 @@ class Store:
         cols, vals = [], []
         for k, v in fields.items():
             cols.append(f"{k} = %s")
-            vals.append(json.dumps(v) if k in ("plan", "settings", "report", "usage") else v)
+            vals.append(json.dumps(v) if k in ("plan", "settings", "report", "usage", "options") else v)
         if fields.get("status") in FINISHED:
             cols.append("finished_at = now()")
         # A stopped run stays stopped: a step that was already under way cannot move it on.
@@ -241,6 +242,20 @@ class Store:
         with self._conn() as db:
             rows = db.execute("select id, page_id, text from passages order by id limit %s", (limit,)).fetchall()
         return {r["id"]: r for r in rows}
+
+    def listed_pages(self, page_ids: Iterable[int]) -> list[dict[str, Any]]:
+        """Stored pages with their text and their passages' texts in order, in the order of `page_ids`."""
+        ids = list(dict.fromkeys(int(i) for i in page_ids))
+        if not ids:
+            return []
+        with self._conn() as db:
+            rows = {r["id"]: r for r in db.execute(
+                "select id, url, final_url, content_type, title, text, published_date, modified_date from pages where id = any(%s) and status = 'ok'",
+                (ids,),
+            ).fetchall()}
+            for r in rows.values():
+                r["passages"] = [p["text"] for p in db.execute("select text from passages where page_id = %s order by ord", (r["id"],)).fetchall()]
+        return [rows[i] for i in ids if i in rows]
 
     def passages_of_page(self, page_id: int) -> list[int]:
         with self._conn() as db:

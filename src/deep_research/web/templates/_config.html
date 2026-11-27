@@ -10,16 +10,18 @@
   </table>
   {% if config.note %}<p class="hint">{{ config.note }}</p>{% endif %}
   {% elif config.mode == "live" %}
-  <h2 id="h-config" class="label">{{ "This server researches with" if config.ready else "Not ready to research yet" }}</h2>
+  <h2 id="h-config" class="label">{% if not config.ready %}Not ready to research yet{% elif not config.web_search %}This server reads only pages you list{% else %}This server researches with{% endif %}</h2>
   {% if not config.ready %}
   <ul class="problems" id="problems">
     {% for p in config.problems %}<li>{{ p | env_vars }}</li>{% endfor %}
   </ul>
   <p class="hint">Set the variables in the shell that starts the server (or in <code>.env</code> for Docker), then restart it.</p>
+  {% elif not config.web_search %}
+  <p class="hint" id="problems">Web search is off: {{ config.search_problems | join(" ") | env_vars }} Until then, a run reads only the pages you list in its plan.</p>
   {% endif %}
   <table class="register">
     <tbody>
-      <tr><th>Search</th><td>{{ config.search_label }}</td></tr>
+      <tr><th>Search</th><td>{% if config.web_search %}{{ config.search_label }}{% else %}none; only pages you list{% endif %}</td></tr>
       {% for r in config.roles %}<tr><th>{{ r.label }}</th><td>{% if r.provider %}{{ r.model }} <span class="meta">({{ r.provider }})</span>{% else %}{{ r.spec }}{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>

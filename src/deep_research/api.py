@@ -23,6 +23,7 @@ from . import __version__
 from .agents.supervisor import TIERS
 from .config import ROLE_LABELS
 from .export import filename, gathered_markdown, number_citations, number_findings, report_markdown
+from .options import MAX_URLS, OptionsError, RunOptions, parse_options
 from .service import AlreadyFinished, NotReady, ResearchService
 
 HERE = Path(__file__).resolve().parent
@@ -40,8 +41,18 @@ STATUS_WORDS = {
 }
 
 
+class SourcesBody(BaseModel):
+    """`web` searches the web (optionally only on `allow`, never on `deny`); `mine` reads only `urls`."""
+
+    mode: str | None = None
+    urls: list[str] = []
+    allow: list[str] = []
+    deny: list[str] = []
+
+
 class PlanBody(BaseModel):
     plan: list[str]
+    sources: SourcesBody | None = None
 
 
 def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -127,17 +138,20 @@ def create_app(service: ResearchService) -> FastAPI:
                 sources.append({"n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc, "fetched": p["fetched_at"], "published": p["published_date"]})
         tier = TIERS.get(run.get("tier") or "", None)
         events = store.events(run_id)
+        options = RunOptions.from_dict(run.get("options"))
         context = {
             "run": run, "report": report, "sections": _sections(report), "numbers": numbers, "sources": sources,
             "register": [e for e in events if e["kind"] in ("fetch", "search")],
             "failure": next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {}),
             "stopped": next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {}),
             "stop_requested": any(e["kind"] == "stop_requested" for e in events),
-            "settings": run.get("settings") or {},
+            "settings": run.get("settings") or {}, "options": options, "max_urls": MAX_URLS,
             "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
         }
         if run["status"] in ("failed", "stopped"):
             context.update(_gathered(run_id))
+        elif run["status"] == "done":
+            context["pages_unread"] = [p for p in store.run_pages(run_id) if p["status"] != "ok"]
         return templates.TemplateResponse(request, "run.html", context)
 
     def _gathered(run_id: str) -> dict[str, Any]:
@@ -166,8 +180,12 @@ def create_app(service: ResearchService) -> FastAPI:
             raise HTTPException(409, f"the run is {run['status']}, not waiting for a plan")
         plan = [p.strip() for p in body.plan if p.strip()][:9]
         if not plan:
-            raise HTTPException(400, "the plan needs at least one sub-question")
-        service.approve(run_id, plan)
+            raise HTTPException(400, "The plan needs at least one sub-question.")
+        try:
+            options = parse_options(body.model_dump(exclude_none=True), web_search=service.config.web_search)
+        except OptionsError as exc:
+            raise HTTPException(400, str(exc)) from None
+        service.approve(run_id, plan, options)
         return {"status": "searching", "plan": plan}
 
     def ending(run: dict[str, Any]) -> str:

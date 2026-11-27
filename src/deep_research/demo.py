@@ -140,6 +140,15 @@ def _checker() -> ScriptedLLM:
     return ScriptedLLM(turn, model="demo-checker")
 
 
+def demo_service(dsn: str, note: str = ""):
+    """The demo's research service, offering its corpus addresses to try "only pages I list"."""
+    from .config import demo_config
+    from .service import ResearchService
+
+    deps = demo_deps(dsn)
+    return ResearchService(deps, config=demo_config(note, examples=tuple(d.url for d in deps.search.documents)))
+
+
 def demo_deps(dsn: str) -> Deps:
     site = _Site()
     docs = [SearchResult(site.base + path, title, " ".join(paras)[:300], published) for path, (title, published, paras) in CORPUS.items()]

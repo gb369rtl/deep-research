@@ -5,7 +5,7 @@
     <label for="q">Question</label>
     <textarea id="q" name="question" rows="3" required placeholder="What does the evidence say about…"{% if not config.ready %} aria-describedby="problems"{% endif %}>{{ question }}</textarea>
     {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
-    <p class="hint">A plan appears first, and you can change it before any searching starts. The report cites a stored passage for every fact, and a separate check reads each one.</p>
+    <p class="hint">A plan appears first. You can change it, and choose the sources (the web, only some sites, or only pages you list), before any searching starts. The report cites a stored passage for every fact, and a separate check reads each one.</p>
     <button type="submit"{% if not config.ready %} disabled{% endif %}>Plan the research</button>
   </form>
 

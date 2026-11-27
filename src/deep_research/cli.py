@@ -2,7 +2,7 @@
 
     deep-research serve [--host 127.0.0.1] [--port 8000]   the web app
     deep-research demo                                     the web app on an invented corpus; no keys
-    deep-research ask "question" [--yes]                   one run in the terminal; prints the report
+    deep-research ask "question" [--yes] [--sources URL ...] one run in the terminal; prints the report
     deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
 
 Settings come from the environment: DEEP_RESEARCH_DSN (PostgreSQL), DEEP_RESEARCH_SEARCH
@@ -69,12 +69,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .service import ResearchService, deps_from_env, dsn_from_env
 
     if args.demo_without_keys and not any_key_set():
-        from .config import demo_config
-        from .demo import demo_deps
+        from .demo import demo_service
 
-        note = "No model or search key was set, so this server started the demo. Set a search key and a model key, then restart it, for real research."
+        note = "No model or search key was set, so this server started the demo. Set a model key (and a search key to search the web), then restart it, for real research."
         return _run_server(
-            lambda: ResearchService(demo_deps(dsn_from_env()), config=demo_config(note)),
+            lambda: demo_service(dsn_from_env(), note),
             args.host, args.port, "deep-research demo (no keys set: scripted models, invented corpus) on {url}",
         )
     roles = _roles(args)
@@ -87,13 +86,26 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from .checking import build_research_graph
     from .config import live_config
     from .export import number_citations, report_markdown
-    from .graph import resume, start
+    from .graph import RunProblem, new_run_id, resume, start
+    from .options import OptionsError, parse_options
     from .service import deps_from_env
 
     roles = _roles(args)
     cfg = live_config(roles)
-    if not cfg.ready:
-        print("Not ready to research:", *(f"  {p}" for p in cfg.problems), sep="\n", file=sys.stderr)
+    # Reading only listed pages needs a model key; searching the web needs a search key as well.
+    if not cfg.ready or (not args.sources and not cfg.web_search):
+        problems = cfg.model_problems if args.sources else cfg.problems
+        print("Not ready to research:", *(f"  {p}" for p in problems), sep="\n", file=sys.stderr)
+        if not args.sources and cfg.ready:
+            print("  Or research only pages you choose, which needs no search key: --sources URL [URL ...]", file=sys.stderr)
+        return 2
+    try:
+        options = parse_options(
+            {"sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []}},
+            web_search=cfg.web_search,
+        )
+    except OptionsError as exc:
+        print(exc, file=sys.stderr)
         return 2
     try:
         deps = deps_from_env(roles)
@@ -101,12 +113,18 @@ def cmd_ask(args: argparse.Namespace) -> int:
         return _database_down(exc)
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
     graph = build_research_graph(deps, review_plan=not args.yes)
-    run_id, result = start(graph, deps, args.question, settings=cfg.public())
-    if "__interrupt__" in result:
-        proposed = result["__interrupt__"][0].value["plan"]
-        print("Proposed plan:", *[f"  {i}. {q}" for i, q in enumerate(proposed, 1)], sep="\n", file=sys.stderr)
-        answer = input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
-        resume(graph, deps, run_id, [q.strip() for q in answer.split("|")] if answer else None)
+    run_id = new_run_id()
+    try:
+        _, result = start(graph, deps, args.question, run_id=run_id, settings=cfg.public(), options=options)
+        if "__interrupt__" in result:
+            proposed = result["__interrupt__"][0].value["plan"]
+            print("Proposed plan:", *[f"  {i}. {q}" for i, q in enumerate(proposed, 1)], sep="\n", file=sys.stderr)
+            answer = input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
+            resume(graph, deps, run_id, [q.strip() for q in answer.split("|")] if answer else None, options)
+    except RunProblem as exc:
+        deps.store.update_run(run_id, status="failed", error=str(exc))
+        print(exc, file=sys.stderr)
+        return 1
     run = deps.store.run(run_id)
     # The same Markdown as the web page's export, so the terminal and the download agree.
     print(report_markdown(run, deps.store.passages(number_citations(run["report"]))))
@@ -115,12 +133,11 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    from .config import demo_config
-    from .demo import demo_deps
-    from .service import ResearchService, dsn_from_env
+    from .demo import demo_service
+    from .service import dsn_from_env
 
     return _run_server(
-        lambda: ResearchService(demo_deps(dsn_from_env()), config=demo_config()),
+        lambda: demo_service(dsn_from_env()),
         args.host, args.port, "deep-research demo (scripted models, invented corpus) on {url}",
     )
 
@@ -201,6 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     ask = sub.add_parser("ask", help="research one question in the terminal")
     ask.add_argument("question")
     ask.add_argument("--yes", action="store_true", help="accept the proposed plan without asking")
+    ask.add_argument("--sources", nargs="+", metavar="URL", help="read only these pages (fetched once, robots.txt obeyed); needs no search key")
+    ask.add_argument("--allow", nargs="+", metavar="SITE", help="search the web, but read only pages on these sites (who.int, gov.uk, gov)")
+    ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")
     roles(ask)
     ask.set_defaults(func=cmd_ask)
     demo = sub.add_parser("demo", help="the web app with scripted models and an invented corpus; no keys needed")

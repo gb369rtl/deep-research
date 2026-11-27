@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from .options import RunOptions
+
 _SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
 
 
@@ -133,6 +135,7 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
         f, r = check["first_round"], check["released"]
         out.append(f"- First draft: {f['supported']} of {f['facts']} facts fully supported, {f['partial']} partly, {f['unsupported']} not.")
         out.append(f"- Released: {r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds.")
+    out.append(f"- Read {esc(RunOptions.from_dict(run.get('options')).describe())}.")
     made = _made_with(settings)
     if made and settings.get("mode") != "demo":
         out.append(f"- {made}")
