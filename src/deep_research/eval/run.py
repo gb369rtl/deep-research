@@ -16,6 +16,7 @@ from ..agents.writer import write_report
 from ..checking import build_research_graph, check_and_repair
 from ..graph import Deps, draft_to_dict, start
 from ..llm import LLM
+from ..options import RunOptions
 from .judge import judge_report
 from .questions import Question
 from .score import summarize
@@ -30,7 +31,9 @@ def _rows(path: Path) -> list[dict[str, Any]]:
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
 
 
-def run_questions(questions: list[Question], deps: Deps, out: Path, rounds: int = 2, log: Callable[[str], None] = print) -> Path:
+def run_questions(
+    questions: list[Question], deps: Deps, out: Path, rounds: int = 2, log: Callable[[str], None] = print, options: RunOptions | None = None,
+) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     runs = out / "runs.jsonl"
     done = {r["question_id"] for r in _rows(runs)}
@@ -41,7 +44,7 @@ def run_questions(questions: list[Question], deps: Deps, out: Path, rounds: int 
         log(f"[{i}/{len(questions)}] {q.id}: {q.text[:80]}")
         t0 = time.monotonic()
         try:
-            run_id, _ = start(graph, deps, q.text, settings={"question_id": q.id})
+            run_id, _ = start(graph, deps, q.text, settings={"question_id": q.id}, options=options)
             run = deps.store.run(run_id)
             row = {"question_id": q.id, "run_id": run_id, "status": run["status"], "cost_usd": run["cost_usd"], "minutes": round((time.monotonic() - t0) / 60, 2)}
         except Exception as exc:  # keep going; the failure is recorded
