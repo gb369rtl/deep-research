@@ -144,7 +144,7 @@
           <tr><th>Search</th><td>{{ settings.search }}</td></tr>
           <tr><th>Models</th><td>{% for role, spec in settings.models.items() %}{{ role_labels[role] | lower }} {{ spec }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
           {% endif %}
-          <tr><th>Cost</th><td>{{ "$%.2f" | format(run.cost_usd) if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ "$%.2f" | format(u.cost_usd) }}{% endfor %}</td></tr>
+          <tr><th>Cost</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>
         </tbody>
       </table>

@@ -71,6 +71,18 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .register tr.new td { animation: arrive 600ms ease-out; }
 @keyframes arrive { from { background: var(--cite-hl); } to { background: transparent; } }
 
+/* History: the register of earlier runs. On a phone each run is two lines. */
+.history .unit { display: none; }
+.history .q a { font-weight: 500; }
+@media (max-width: 640px) {
+  .history thead { display: none; }
+  .history tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .history td { display: inline; height: auto; padding: 0; border: 0; color: var(--ink-2); }
+  .history td.q { display: block; margin-bottom: 4px; color: var(--ink); }
+  .history td:nth-child(n+3)::before { content: " · "; }
+  .history .unit { display: inline; }
+}
+
 /* The edition: outline | text | margin. */
 .edition { display: grid; grid-template-columns: 13rem minmax(0, 38rem) 20rem; gap: 40px; max-width: 80rem; margin: 40px auto 96px; padding: 0 32px; }
 .outline-col { position: sticky; top: 24px; align-self: start; font-size: 13px; }

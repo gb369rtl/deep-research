@@ -24,6 +24,17 @@ from .service import NotReady, ResearchService
 
 HERE = Path(__file__).resolve().parent
 FINISHED = {"done", "failed"}
+HISTORY = 200  # runs listed on the home page
+STATUS_WORDS = {
+    "planning": "planning",
+    "awaiting_plan": "waiting for your plan",
+    "searching": "searching",
+    "writing": "writing",
+    "checking": "checking",
+    "done": "done",
+    "failed": "failed",
+    "stopped": "stopped",
+}
 
 
 class PlanBody(BaseModel):
@@ -50,11 +61,21 @@ def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
     return list(out.items())
 
 
+def money(value: float | None) -> str:
+    """Cost as a reader wants it: unknown is a dash, and a fraction of a cent is not rounded to nothing."""
+    if value is None:
+        return "—"
+    if 0 < value < 0.01:
+        return "<$0.01"
+    return f"${value:.2f}"
+
+
 def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
-    templates.env.globals.update(config=service.config, role_labels=ROLE_LABELS)
+    templates.env.globals.update(config=service.config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS)
+    templates.env.filters["money"] = money
     store = service.deps.store
 
     def run_or_404(run_id: str) -> dict[str, Any]:
@@ -64,7 +85,7 @@ def create_app(service: ResearchService) -> FastAPI:
         return run
 
     def home_page(request: Request, *, question: str = "", error: str = "", status_code: int = 200):
-        context = {"runs": store.runs(), "question": question, "error": error}
+        context = {"runs": store.runs(HISTORY), "total": store.count_runs(), "question": question, "error": error}
         return templates.TemplateResponse(request, "home.html", context, status_code=status_code)
 
     @app.get("/", response_class=HTMLResponse)

@@ -148,8 +148,22 @@ class Store:
             return db.execute("select * from runs where id = %s", (run_id,)).fetchone()
 
     def runs(self, limit: int = 100) -> list[dict[str, Any]]:
+        """The newest runs first, each with the number of pages it read and could store (its sources)."""
         with self._conn() as db:
-            return db.execute("select id, question, status, cost_usd, started_at, finished_at from runs order by started_at desc limit %s", (limit,)).fetchall()
+            return db.execute(
+                """
+                select r.id, r.question, r.status, r.cost_usd, r.started_at, r.finished_at,
+                       coalesce(r.settings->>'mode', '') as mode,
+                       (select count(*) from run_pages rp join pages g on g.id = rp.page_id
+                        where rp.run_id = r.id and g.status = 'ok') as sources
+                from runs r order by r.started_at desc limit %s
+                """,
+                (limit,),
+            ).fetchall()
+
+    def count_runs(self) -> int:
+        with self._conn() as db:
+            return db.execute("select count(*) as n from runs").fetchone()["n"]
 
     # pages and passages -------------------------------------------------
     def save_page(self, result: FetchResult, *, run_id: str | None = None, searcher: str = "", query: str = "") -> StoredPage:
