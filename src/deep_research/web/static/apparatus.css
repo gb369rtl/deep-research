@@ -23,12 +23,15 @@ h1, h2 { font-family: var(--serif); font-weight: 600; letter-spacing: 0; }
 h2 { font-size: 21px; line-height: 30px; margin: 40px 0 12px; }
 button { font: 500 14px/20px var(--sans); color: var(--page); background: var(--ink); border: 1px solid var(--ink); padding: 9px 16px; cursor: pointer; border-radius: 2px; }
 button.quiet { background: transparent; color: var(--ink); border-color: var(--rule); }
+button:disabled { color: var(--ink-2); background: var(--margin); border-color: var(--hair); cursor: not-allowed; }
+code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .label { font: 600 12px/16px var(--sans); color: var(--ink-2); margin: 24px 0 6px; }
 .hint { color: var(--ink-2); font-size: 14px; max-width: 64ch; }
 
 .masthead { display: flex; gap: 16px; align-items: baseline; padding: 18px 32px; border-bottom: 1px solid var(--hair); }
 .masthead a { font: 600 15px/20px var(--sans); text-decoration: none; }
 .masthead span { color: var(--ink-2); font-size: 13px; }
+.masthead .mode { margin-left: auto; color: var(--ink); font-weight: 600; }
 
 .single { max-width: 44rem; margin: 48px auto 96px; padding: 0 24px; }
 .single.wide { max-width: 68rem; }
@@ -36,6 +39,17 @@ button.quiet { background: transparent; color: var(--ink); border-color: var(--r
 .status-line { color: var(--ink-2); }
 
 .ask label { display: block; font: 600 13px/18px var(--sans); color: var(--ink-2); margin-bottom: 8px; }
+.form-error { font-weight: 600; margin: 8px 0 0; }
+
+/* What the server researches with: a colophon under the form. */
+.colophon { margin-top: 40px; border-top: 1px solid var(--hair); }
+.colophon h2.label { font-family: var(--sans); margin: 16px 0 8px; }
+.colophon .register th { width: 8rem; font-weight: 500; border-bottom-color: var(--hair); }
+.colophon .meta { color: var(--ink-2); }
+.problems { margin: 0 0 8px; padding-left: 20px; font-weight: 600; max-width: 64ch; }
+.problems li + li { margin-top: 6px; }
+.detail { margin-top: 16px; color: var(--ink-2); font-size: 14px; }
+.detail summary { cursor: pointer; }
 .ask textarea { width: 100%; font: 400 20px/30px var(--serif); color: var(--ink); background: var(--page); border: 1px solid var(--rule); padding: 12px 14px; resize: vertical; }
 
 /* The plan: a decimal outline, because the plan is a hierarchy. */

@@ -1,0 +1,27 @@
+{# What this server researches with. Never a key: only names, and which variable to set. #}
+<section class="colophon" aria-labelledby="h-config">
+  {% if config.mode == "demo" %}
+  <h2 id="h-config" class="label">This server runs the demo</h2>
+  <table class="register">
+    <tbody>
+      <tr><th>Search</th><td>An invented corpus of four pages about a lake's birds, served by a small web server inside this app. Every page says it is invented.</td></tr>
+      <tr><th>Models</th><td>Scripted for every role: they follow fixed rules, so a run shows how the pipeline works, not real research.</td></tr>
+    </tbody>
+  </table>
+  {% if config.note %}<p class="hint">{{ config.note }}</p>{% endif %}
+  {% elif config.mode == "live" %}
+  <h2 id="h-config" class="label">{{ "This server researches with" if config.ready else "Not ready to research yet" }}</h2>
+  {% if not config.ready %}
+  <ul class="problems" id="problems">
+    {% for p in config.problems %}<li>{{ p }}</li>{% endfor %}
+  </ul>
+  <p class="hint">Set the variables in the shell that starts the server (or in <code>.env</code> for Docker), then restart it.</p>
+  {% endif %}
+  <table class="register">
+    <tbody>
+      <tr><th>Search</th><td>{{ config.search_label }}</td></tr>
+      {% for r in config.roles %}<tr><th>{{ r.label }}</th><td>{% if r.provider %}{{ r.model }} <span class="meta">({{ r.provider }})</span>{% else %}{{ r.spec }}{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>

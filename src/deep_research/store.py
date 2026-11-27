@@ -114,6 +114,15 @@ class Store:
     def _conn(self) -> psycopg.Connection:
         return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
 
+    def ping(self) -> bool:
+        """True when the database answers; the health check uses it."""
+        try:
+            with psycopg.connect(self.dsn, autocommit=True, connect_timeout=3) as db:
+                db.execute("select 1")
+            return True
+        except psycopg.Error:
+            return False
+
     # runs ---------------------------------------------------------------
     def create_run(self, run_id: str, question: str, settings: dict[str, Any]) -> None:
         with self._conn() as db:

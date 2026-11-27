@@ -1,13 +1,15 @@
 """Command line.
 
-    deep-research serve [--port 8000]                 the web app
-    deep-research ask "question" [--yes]              one run in the terminal; prints the report
-    deep-research ingest URL [URL ...]                fetch and store pages (stage 1 on its own)
+    deep-research serve [--host 127.0.0.1] [--port 8000]   the web app
+    deep-research demo                                     the web app on an invented corpus; no keys
+    deep-research ask "question" [--yes]                   one run in the terminal; prints the report
+    deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
 
 Settings come from the environment: DEEP_RESEARCH_DSN (PostgreSQL), DEEP_RESEARCH_SEARCH
 (tavily, exa or brave, with its key), and the model keys. Models per role default to
 Claude Opus 5.5, with Claude Haiku 5.5 as the checker; override with --supervisor,
---searcher, --writer and --checker (provider:model).
+--searcher, --writer and --checker (provider:model), or DEEP_RESEARCH_SUPERVISOR and
+the like.
 """
 
 from __future__ import annotations
@@ -18,33 +20,85 @@ import sys
 from .graph import Roles
 
 
+ROLE_NAMES = ("supervisor", "searcher", "writer", "checker")
+
+
 def _roles(args: argparse.Namespace) -> Roles:
-    r = Roles()
-    for role in ("supervisor", "searcher", "writer", "checker"):
-        if getattr(args, role, None):
-            setattr(r, role, getattr(args, role))
-    return r
+    from .config import roles_from
+
+    return roles_from({role: getattr(args, role, None) for role in ROLE_NAMES})
 
 
-def cmd_serve(args: argparse.Namespace) -> int:
+def _database_down(exc: Exception) -> int:
+    from urllib.parse import urlsplit
+
+    from .service import dsn_from_env
+
+    where = urlsplit(dsn_from_env())
+    print(
+        f"Cannot reach PostgreSQL at {where.hostname}:{where.port or 5432} (set by DEEP_RESEARCH_DSN).\n"
+        "Start it with `docker compose up -d postgres`, or point DEEP_RESEARCH_DSN at your own database.",
+        file=sys.stderr,
+    )
+    print(f"  ({type(exc).__name__}: {str(exc).strip().splitlines()[0] if str(exc).strip() else ''})", file=sys.stderr)
+    return 2
+
+
+def _run_server(make_service, host: str, port: int, banner: str) -> int:
+    import psycopg
     import uvicorn
 
     from .api import create_app
-    from .service import ResearchService, deps_from_env
 
-    app = create_app(ResearchService(deps_from_env(_roles(args))))
-    print(f"deep-research on http://{args.host}:{args.port}/")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    try:
+        service = make_service()
+    except psycopg.OperationalError as exc:
+        return _database_down(exc)
+    cfg = service.config
+    print(banner.format(url=f"http://{host}:{port}/"))
+    if cfg.mode == "live":
+        print(f"  search: {cfg.search}", *(f"  {r.role}: {r.spec}" for r in cfg.roles), sep="\n")
+    for problem in cfg.problems:
+        print(f"  not ready: {problem}", file=sys.stderr)
+    uvicorn.run(create_app(service), host=host, port=port, log_level="warning")
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .config import any_key_set, live_config
+    from .service import ResearchService, deps_from_env, dsn_from_env
+
+    if args.demo_without_keys and not any_key_set():
+        from .config import demo_config
+        from .demo import demo_deps
+
+        note = "No model or search key was set, so this server started the demo. Set a search key and a model key, then restart it, for real research."
+        return _run_server(
+            lambda: ResearchService(demo_deps(dsn_from_env()), config=demo_config(note)),
+            args.host, args.port, "deep-research demo (no keys set: scripted models, invented corpus) on {url}",
+        )
+    roles = _roles(args)
+    return _run_server(lambda: ResearchService(deps_from_env(roles), config=live_config(roles)), args.host, args.port, "deep-research on {url}")
+
+
 def cmd_ask(args: argparse.Namespace) -> int:
+    import psycopg
+
     from .agents.writer import Draft, Sentence, to_markdown
     from .checking import build_research_graph
+    from .config import live_config
     from .graph import resume, start
     from .service import deps_from_env
 
-    deps = deps_from_env(_roles(args))
+    roles = _roles(args)
+    cfg = live_config(roles)
+    if not cfg.ready:
+        print("Not ready to research:", *(f"  {p}" for p in cfg.problems), sep="\n", file=sys.stderr)
+        return 2
+    try:
+        deps = deps_from_env(roles)
+    except psycopg.OperationalError as exc:
+        return _database_down(exc)
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
     graph = build_research_graph(deps, review_plan=not args.yes)
     run_id, result = start(graph, deps, args.question)
@@ -62,19 +116,14 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    import os
-
-    import uvicorn
-
-    from .api import create_app
+    from .config import demo_config
     from .demo import demo_deps
-    from .service import ResearchService
+    from .service import ResearchService, dsn_from_env
 
-    dsn = os.environ.get("DEEP_RESEARCH_DSN", "postgresql://postgres:research@127.0.0.1:5432/research")
-    app = create_app(ResearchService(demo_deps(dsn)))
-    print(f"deep-research demo (scripted models, invented corpus) on http://{args.host}:{args.port}/")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
-    return 0
+    return _run_server(
+        lambda: ResearchService(demo_deps(dsn_from_env()), config=demo_config()),
+        args.host, args.port, "deep-research demo (scripted models, invented corpus) on {url}",
+    )
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
@@ -138,12 +187,16 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def roles(p: argparse.ArgumentParser) -> None:
-        for role in ("supervisor", "searcher", "writer", "checker"):
-            p.add_argument(f"--{role}", help=f"provider:model for the {role}")
+        for role in ROLE_NAMES:
+            p.add_argument(f"--{role}", help=f"provider:model for the {role} (or DEEP_RESEARCH_{role.upper()})")
 
     serve = sub.add_parser("serve", help="run the web app")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--demo-without-keys", action="store_true",
+        help="start the demo instead when no search or model key is set (the Docker image does this)",
+    )
     roles(serve)
     serve.set_defaults(func=cmd_serve)
     ask = sub.add_parser("ask", help="research one question in the terminal")

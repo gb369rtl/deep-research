@@ -59,7 +59,8 @@
 {% elif run.status == "failed" %}
 <main class="single">
   <h1 class="question">{{ run.question }}</h1>
-  <p class="status-line">The run failed: {{ run.error }}</p>
+  <p class="status-line">The run failed{% if failure.stage %} while {{ failure.stage }}{% endif %}. {{ run.error }}</p>
+  {% if failure.detail %}<details class="detail"><summary>Technical detail</summary><p><code>{{ failure.detail }}</code></p></details>{% endif %}
 </main>
 
 {% else %}
@@ -136,6 +137,12 @@
           {% if chk.first_round %}
           <tr><th>First draft</th><td>{{ chk.first_round.supported }} of {{ chk.first_round.facts }} facts fully supported, {{ chk.first_round.partial }} partly, {{ chk.first_round.unsupported }} not</td></tr>
           <tr><th>Released</th><td>{{ chk.released.facts }} facts, all supported by their cited passages; {{ chk.removed }} removed after {{ chk.rounds }} repair rounds</td></tr>
+          {% endif %}
+          {% if settings.mode == "demo" %}
+          <tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>
+          {% elif settings.models %}
+          <tr><th>Search</th><td>{{ settings.search }}</td></tr>
+          <tr><th>Models</th><td>{% for role, spec in settings.models.items() %}{{ role_labels[role] | lower }} {{ spec }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
           {% endif %}
           <tr><th>Cost</th><td>{{ "$%.2f" | format(run.cost_usd) if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ "$%.2f" | format(u.cost_usd) }}{% endfor %}</td></tr>
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>
