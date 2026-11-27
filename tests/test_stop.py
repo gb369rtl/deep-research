@@ -62,8 +62,16 @@ def test_stop_while_searching_keeps_what_was_gathered(store, corpus):  # noqa: F
     run = http.get(f"/api/runs/{run_id}").json()
     assert run["status"] == "stopped" and run["finished_at"] and run["report"] is None
     assert run["cost_usd"] == 0.0 and set(run["usage"]) >= {"supervisor", "searcher"}
+    # Only the findings, and every view says so in the same words.
+    findings_only = "No report was written. Below are only the searchers' findings, which have not been through the citation check."
+    assert run["outcome"]["shows"] == "findings" and run["outcome"]["note"] == findings_only
+    assert run["outcome"]["ending"].startswith("Stopped at your request while searching")
     page = http.get(f"/runs/{run_id}").text
     assert "<strong>Stopped</strong> at your request while searching" in page and "No report was written" in page
+    escaped = findings_only.replace("'", "&#39;")
+    assert f'<p class="shows" data-shows="findings">{escaped}</p>' in page
+    md = http.get(f"/runs/{run_id}/report.md").text
+    assert f"> {findings_only}" in md and "## Findings so far" in md and "## Not confirmed" not in md
     gathered = page.split('id="gathered"', 1)[1].split('id="pages"', 1)[0]
     assert "Finding for: What is known about predators?" in gathered and "have not been through the citation check" in gathered
     assert re.search(r'<button type="button" data-passage="\d+" aria-label="Show passage 1">1</button>', gathered)
