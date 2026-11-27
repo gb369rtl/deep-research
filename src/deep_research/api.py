@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from . import __version__
 from .agents.supervisor import TIERS
 from .config import ROLE_LABELS
+from .export import filename, gathered_markdown, number_citations, number_findings, report_markdown
 from .service import AlreadyFinished, NotReady, ResearchService
 
 HERE = Path(__file__).resolve().parent
@@ -39,19 +40,6 @@ STATUS_WORDS = {
 
 class PlanBody(BaseModel):
     plan: list[str]
-
-
-def _sigla(report: dict[str, Any]) -> dict[int, int]:
-    """Number each cited passage by its first appearance in the report."""
-    numbers: dict[int, int] = {}
-    for s in report.get("sentences", []):
-        for pid in s.get("passage_ids", []):
-            numbers.setdefault(pid, len(numbers) + 1)
-    for d in report.get("disagreements", []):
-        for p in d.get("positions", []):
-            for pid in p["passage_ids"]:
-                numbers.setdefault(pid, len(numbers) + 1)
-    return numbers
 
 
 def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -119,7 +107,7 @@ def create_app(service: ResearchService) -> FastAPI:
     def run_page(request: Request, run_id: str):
         run = run_or_404(run_id)
         report = run.get("report") or {}
-        numbers = _sigla(report)
+        numbers = number_citations(report)
         passages = store.passages(numbers) if numbers else {}
         sources = []
         for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
@@ -145,11 +133,9 @@ def create_app(service: ResearchService) -> FastAPI:
         """What a run that did not finish had stored: its findings (unchecked) and the pages it read."""
         findings = store.findings(run_id)
         by_question: dict[str, list[dict[str, Any]]] = {}
-        numbers: dict[int, int] = {}
         for f in findings:
             by_question.setdefault(f["sub_question"], []).append(f)
-            for pid in f["passage_ids"]:
-                numbers.setdefault(pid, len(numbers) + 1)
+        numbers = number_findings(findings)
         pages = store.run_pages(run_id)
         return {
             "findings": list(by_question.items()), "numbers": numbers,
@@ -172,6 +158,35 @@ def create_app(service: ResearchService) -> FastAPI:
             raise HTTPException(400, "the plan needs at least one sub-question")
         service.approve(run_id, plan)
         return {"status": "searching", "plan": plan}
+
+    def ending(run: dict[str, Any]) -> str:
+        """One sentence on how a run that did not finish ended, for the export."""
+        events = store.events(run_id=run["id"])
+        if run["status"] == "failed":
+            stage = next((e["data"].get("stage") for e in reversed(events) if e["kind"] == "failed"), "")
+            return f"Failed{' while ' + stage if stage else ''}: {run.get('error') or 'an error'}"
+        stop = next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {})
+        stage = STATUS_WORDS.get(stop.get("stage", ""), stop.get("stage", ""))
+        when = f", {run['finished_at']:%Y-%m-%d %H:%M} UTC" if run.get("finished_at") else ""
+        if stop.get("by") == "restart":
+            return f"Stopped: the server restarted while this run was {stage}{when}."
+        return f"Stopped at your request{' while ' + stage if stage else ''}{when}."
+
+    @app.get("/runs/{run_id}/report.md")
+    def export_markdown(run_id: str):
+        run = run_or_404(run_id)
+        if run["status"] == "done" and run.get("report"):
+            text = report_markdown(run, store.passages(number_citations(run["report"])))
+        elif run["status"] in ("stopped", "failed"):
+            findings = store.findings(run_id)
+            text = gathered_markdown(run, findings, store.run_pages(run_id), store.passages(number_findings(findings)), ending(run))
+        else:
+            word = STATUS_WORDS.get(run["status"], run["status"])
+            raise HTTPException(409, f"The run is still {word}. Its report can be exported once it is done, or what it gathered once it is stopped.")
+        return Response(
+            text, media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename(run)}"'},
+        )
 
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     def stop_json(run_id: str):
