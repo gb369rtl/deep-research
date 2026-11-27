@@ -80,14 +80,16 @@ def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]], copie
     return out + [""]
 
 
-def _made_with(settings: dict[str, Any]) -> str:
+def _made_with(settings: dict[str, Any], listed_pages: bool = False) -> str:
+    """Which search and models made the report. A run over listed pages used no web search, whatever is configured."""
     if settings.get("mode") == "demo":
         return "Made with the demo: an invented corpus and scripted models. It shows how the pipeline works; it is not research."
     models = settings.get("models") or {}
     if not models:
         return ""
     roles = "; ".join(f"{role} {spec}" for role, spec in models.items())
-    return f"Search: {settings.get('search', 'unknown')}. Models: {roles}."
+    search = "none (only the pages you listed were read)" if listed_pages else settings.get("search", "unknown")
+    return f"Search: {search}. Models: {roles}."
 
 
 def _cost(run: dict[str, Any]) -> str:
@@ -225,7 +227,7 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], st
         out.append(f"- Estimated before the search: about {money(opts.estimate[0])}, up to {money(opts.estimate[1])} at the full budget.")
     if opts.spend_cap_usd:
         out.append(f"- Spend cap: {money(opts.spend_cap_usd)}.")
-    made = _made_with(settings)
+    made = _made_with(settings, listed_pages=opts.mine)
     if made and settings.get("mode") != "demo":
         out.append(f"- {made}")
     out.append(f"- Cost: {_cost(run)}.")
