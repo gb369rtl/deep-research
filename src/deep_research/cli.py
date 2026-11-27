@@ -90,7 +90,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from .checking import build_research_graph, summarise_usage
     from .config import live_config
     from .costs import RunStopped, estimate, unpriced
-    from .export import ending, gathered_markdown, money, number_citations, number_findings, report_markdown
+    from .export import gathered_markdown, money, number_citations, number_findings, outcome, report_markdown
     from .graph import RunProblem, new_run_id, resume, start
     from .options import OptionsError, RunOptions, parse_options
     from .service import deps_from_env
@@ -152,7 +152,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         print(exc, file=sys.stderr)
         return 1
     except RunStopped:
-        # The spend cap: keep what was gathered, say why, and print it.
+        # The spend cap: keep what was gathered, say why, and print it (the report, if checking had finished a round).
         rows = deps.usage_so_far(run_id)
         by_role, total = summarise_usage(rows) if rows else ({}, None)
         hit = deps.meter(run_id).hit
@@ -163,10 +163,13 @@ def cmd_ask(args: argparse.Namespace) -> int:
                 data |= {"cap": hit.cap, "spent": hit.spent, "next": hit.next_call, "role": hit.role}
             deps.store.event(run_id, "stopped", data)
         run = deps.store.run(run_id)
-        findings = deps.store.findings(run_id)
-        sentence = ending(run, deps.store.events(run_id))
-        print(gathered_markdown(run, findings, deps.store.run_pages(run_id), deps.store.passages(number_findings(findings)), sentence))
-        print(f"Run {run_id}: {sentence}", file=sys.stderr)
+        ended = outcome(run, deps.store.events(run_id))
+        if run.get("report"):
+            print(report_markdown(run, deps.store.passages(number_citations(run["report"])), ended))
+        else:
+            findings = deps.store.findings(run_id)
+            print(gathered_markdown(run, findings, deps.store.run_pages(run_id), deps.store.passages(number_findings(findings)), ended["ending"], ended["note"]))
+        print(f"Run {run_id}: {ended['ending']} {ended['note']}", file=sys.stderr)
         return 3
     run = deps.store.run(run_id)
     # The same Markdown as the web page's export, so the terminal and the download agree.

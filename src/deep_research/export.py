@@ -1,4 +1,4 @@
-"""A run as Markdown: the finished report, or what a stopped or failed run had gathered.
+"""A run as Markdown: the report (finished, or released by a stop during checking), or what a stopped or failed run had gathered.
 
 Citations are numbered by first appearance, exactly as on the run page, and
 each number is listed under Sources with the page's address, fetch time and
@@ -97,12 +97,77 @@ def _cost(run: dict[str, Any]) -> str:
     return "<$0.01" if 0 < cost < 0.01 else f"${cost:.2f}"
 
 
-def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) -> str:
-    """A finished report: its sections with numbered citations, what was not confirmed, the sources and the receipt."""
+def stop_where(stop: dict[str, Any]) -> str:
+    """Where in checking and repair a run stopped, for a report released by the stop."""
+    k = stop.get("repairs", 0)
+    if stop.get("at") == "recheck":
+        return f"after repair round {k}, before its rewrites had been checked"
+    if k == 0:
+        return "after the first check round, before the writer could repair what failed it"
+    return f"after repair round {k} and its check, before repair round {k + 1}"
+
+
+def released_note(report: dict[str, Any]) -> str:
+    """What a report released by a stop during checking holds, and what that means for it."""
+    stop = (report.get("check") or {}).get("stopped") or {}
+    n = stop.get("not_repaired", 0)
+    failed = "the fact that failed and was not repaired is" if n == 1 else f"the {n} facts that failed and were not repaired are"
+    return (
+        f"This is the report as far as checking had got: the run stopped {stop_where(stop)}, and made no further model call. "
+        f"Every fact in it passed its citation check; {failed} listed under Not confirmed, so it may say less than a finished run would have."
+    )
+
+
+def gathered_note(stage: str) -> str:
+    """What a run that ended without a report shows instead: the searchers' findings, unchecked."""
+    if stage == "checking":
+        return (
+            "No report was released: the run ended before the citation check had finished its first round, so nothing in the draft had been checked. "
+            "Below are only the searchers' findings, which have not been through the citation check."
+        )
+    return "No report was written. Below are only the searchers' findings, which have not been through the citation check."
+
+
+def released_words(check: dict[str, Any]) -> str:
+    """The receipt's line on what the check released and removed."""
+    r, stop = check["released"], check.get("stopped")
+    if stop:
+        return (
+            f"{r['facts']} facts, all supported by their cited passages; {check['removed']} removed, "
+            f"{stop.get('not_repaired', 0)} of them not repaired because the run stopped {stop_where(stop)}"
+        )
+    return f"{r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds"
+
+
+def unconfirmed_why(c: dict[str, Any]) -> str:
+    """Why a sentence is under Not confirmed: the checker's reason, and, when the run stopped first, that it was not repaired."""
+    if c.get("stopped"):
+        return "; ".join(x for x in (str(c.get("reason") or "").strip().rstrip("."), c.get("why")) if x)
+    return c.get("reason") or c.get("why") or ""
+
+
+def outcome(run: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, str] | None:
+    """For a run that did not finish: how it ended, and whether it shows its report (checked as far as it got) or only the findings."""
+    if run["status"] not in ("stopped", "failed"):
+        return None
+    if run["status"] == "stopped" and run.get("report"):
+        return {"shows": "report", "ending": ending(run, events), "note": released_note(run["report"])}
+    kind = "stopped" if run["status"] == "stopped" else "failed"
+    stage = next((e["data"].get("stage") for e in reversed(events) if e["kind"] == kind), "") or ""
+    return {"shows": "findings", "ending": ending(run, events), "note": gathered_note(stage)}
+
+
+def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], stopped: dict[str, str] | None = None) -> str:
+    """A report: its sections with numbered citations, what was not confirmed, the sources and the receipt.
+
+    `stopped` is the run's `outcome` when a stop released the report early; it is said at the top.
+    """
     report = run["report"]
     numbers = number_citations(report)
     settings = run.get("settings") or {}
     out = [f"# {esc(report.get('title') or run['question'])}", ""]
+    if stopped:
+        out += [f"> {esc(stopped['ending'])}", ">", f"> {esc(stopped['note'])}", ">"]
     out += [f"> Question: {esc(run['question'])}", ">"]
     out += [f"> Researched {_when(run.get('started_at'))} with deep-research. Every fact cites a stored passage and was checked against it."]
     if settings.get("mode") == "demo":
@@ -140,7 +205,7 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
         out += ["Searched for, not found:", ""] + [f"- {esc(x)}" for x in report["not_found"]] + [""]
     if report.get("could_not_confirm"):
         out += ["Found, but the cited passage did not support it:", ""]
-        out += [f"- ~~{esc(c['text'])}~~ ({esc(c.get('reason') or c.get('why') or '')})" for c in report["could_not_confirm"]] + [""]
+        out += [f"- ~~{esc(c['text'])}~~ ({esc(unconfirmed_why(c))})" for c in report["could_not_confirm"]] + [""]
     if not report.get("not_found") and not report.get("could_not_confirm"):
         out += ["Nothing: every planned point was found, and every sentence passed its check.", ""]
 
@@ -151,9 +216,9 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
     out.append(f"- Question judged {report.get('tier') or 'unknown'}; {len(plan)} sub-questions, {len(report.get('searchers') or [])} searchers.")
     check = report.get("check") or {}
     if check.get("first_round"):
-        f, r = check["first_round"], check["released"]
+        f = check["first_round"]
         out.append(f"- First draft: {f['supported']} of {f['facts']} facts fully supported, {f['partial']} partly, {f['unsupported']} not.")
-        out.append(f"- Released: {r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds.")
+        out.append(f"- Released: {esc(released_words(check))}.")
     opts = RunOptions.from_dict(run.get("options"))
     out.append(f"- Read {esc(opts.describe())}.")
     if opts.estimate:
@@ -168,12 +233,13 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]]) ->
 
 
 def gathered_markdown(
-    run: dict[str, Any], findings: list[dict[str, Any]], pages: list[dict[str, Any]], passages: dict[int, dict[str, Any]], ending: str
+    run: dict[str, Any], findings: list[dict[str, Any]], pages: list[dict[str, Any]], passages: dict[int, dict[str, Any]], ending: str,
+    note: str | None = None,
 ) -> str:
     """What a stopped or failed run had gathered: its unchecked findings, the passages they cite and the pages read."""
     numbers = number_findings(findings)
     out = [f"# {esc(run['question'])}", "", f"> {esc(ending)}", ">"]
-    out += ["> No report was written. These are the searchers' findings, which have not been through the citation check."]
+    out += [f"> {esc(note or gathered_note(''))}"]
     made = _made_with(run.get("settings") or {})
     if made and (run.get("settings") or {}).get("mode") == "demo":
         out += [">", f"> {made}"]

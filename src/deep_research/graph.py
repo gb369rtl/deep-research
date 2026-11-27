@@ -3,7 +3,7 @@
 scope -> plan -> review (the user may edit the plan and choose the sources) ->
 sources (fetch the pages the user listed, if the run reads only those) ->
 searchers, one per sub-question, all at once (dynamic fan-out with Send) -> gap
-check (at most one follow-up wave) -> write -> [later stages: check and repair] -> end.
+check (at most one follow-up wave) -> write -> [later stages: check and repair, release] -> end.
 
 Nodes are closures over the run's dependencies (models, search, fetcher, store),
 so the graph state holds only plain data and can be checkpointed.
@@ -79,6 +79,11 @@ class Deps:
         """Called between steps: a stopped run ends at the next step instead of starting it."""
         if run_id in self.stops:
             raise RunStopped(run_id)
+
+    def stopped_by(self, run_id: str) -> str:
+        """Who stopped the run: "cap" when its spend cap refused a call, else "you"."""
+        meter = self.meters.get(run_id)
+        return "cap" if meter is not None and meter.hit is not None else "you"
 
     def spend(self, run_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """A node's usage, for the run's totals; the meter has already recorded each call as it was made."""

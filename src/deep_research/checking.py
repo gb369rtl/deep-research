@@ -4,6 +4,9 @@ Every fact is checked against its cited passages. Sentences that are not fully
 supported go back to the writer to be rewritten or dropped, at most twice. What
 still fails is removed from the report and listed under Could not confirm. Every
 verdict of every round is stored, so the run can be audited and scored later.
+
+A run stopped (by the person or its spend cap) once the first check round has
+finished still releases its report, with what passed; it stays a stopped run.
 """
 
 from __future__ import annotations
@@ -36,9 +39,16 @@ def _rates(verdicts: list[str]) -> dict[str, Any]:
     }
 
 
-def _unconfirmed(sentence: dict[str, Any], why: str) -> dict[str, Any]:
+def _unconfirmed(sentence: dict[str, Any], why: str, *, stopped: bool = False) -> dict[str, Any]:
     check = sentence.get("check") or {}
-    return {"text": sentence["text"], "claim": sentence["claim"], "passage_ids": sentence["passage_ids"], "verdict": check.get("verdict"), "reason": check.get("reason"), "why": why}
+    row = {"text": sentence["text"], "claim": sentence["claim"], "passage_ids": sentence["passage_ids"], "verdict": check.get("verdict"), "reason": check.get("reason"), "why": why}
+    return (row | {"stopped": True}) if stopped else row
+
+
+def not_repaired(by: str, *, rewritten: bool = False) -> str:
+    """Why a fact that failed its check is under Not confirmed when the run stopped before it could be repaired."""
+    cause = "the run stopped at its spend cap" if by == "cap" else "the run stopped because you stopped it"
+    return f"not repaired: {cause}" + (", so its rewrite was not checked" if rewritten else "")
 
 
 def check_and_repair(
@@ -55,6 +65,13 @@ def check_and_repair(
     `rounds=None` skips checking entirely and returns the draft as written; the
     ablation uses that to measure what the check adds. Returns the new draft and
     the usage rows.
+
+    A stop (the person's, or the spend cap's) before the first check round has
+    finished raises RunStopped: nothing has been checked, so there is no report.
+    A stop after it makes no further model call and finishes the report from
+    the latest verdicts: what passed stays; what failed and was not repaired,
+    or was rewritten but not checked again, goes under Could not confirm. The
+    returned check summary then says where it stopped (`check["stopped"]`).
     """
     sentences = [dict(s) for s in draft["sentences"]]
     # In a run, every call is metered and capped; the ablation re-checks finished runs off the books.
@@ -67,16 +84,31 @@ def check_and_repair(
     could_not_confirm: list[dict[str, Any]] = []
     first_round: list[str] = []
     pending = [i for i, s in enumerate(sentences) if s["kind"] == "fact"]
+    checked_as: dict[int, dict[str, Any]] = {}  # a rewritten sentence as it was when last checked
+    stop: dict[str, Any] | None = None  # where the run stopped, once a check round had finished
+    unrepaired: list[int] = []  # failed a check; the run stopped before the writer could repair them
+    unchecked: list[int] = []  # rewritten after a failed check; the run stopped before they were checked again
+    repairs_made = 0
+
+    def stopped_at(at: str) -> dict[str, Any]:
+        return {"by": deps.stopped_by(run_id), "at": at, "repairs": repairs_made}
 
     for rnd in range(rounds + 1):
         if not pending:
             break
         if deps.stopping(run_id):
-            raise RunStopped(run_id)
+            if rnd == 0:
+                raise RunStopped(run_id)  # nothing checked yet: the run ends with its findings
+            stop, unchecked, pending = stopped_at("recheck"), pending, []
+            break
         claims = [(sentences[i]["claim"], {pid: texts[pid] for pid in sentences[i]["passage_ids"] if pid in texts}) for i in pending]
-        verdicts = check_all(llm_for, claims)
+        # The first round must finish for there to be a report; in a later one, a refused call leaves that rewrite unchecked.
+        verdicts = check_all(llm_for, claims, partial=rnd > 0)
         failed = []
         for i, v in zip(pending, verdicts, strict=True):
+            if v is None:
+                unchecked.append(i)
+                continue
             s = sentences[i]
             s["check"] = {
                 "verdict": v.verdict, "quote": v.quote, "reason": v.reason, "round": rnd, "quote_found": v.quote_found,
@@ -93,12 +125,22 @@ def check_and_repair(
             if not v.supported:
                 failed.append(i)
         if record:
-            deps.notify(run_id, "check", {"round": rnd, "checked": len(pending), "failed": len(failed)})
+            deps.notify(run_id, "check", {"round": rnd, "checked": len(pending) - len(unchecked), "failed": len(failed)})
+        if unchecked:  # the run stopped during this round
+            stop = stopped_at("recheck")
         if not failed or rnd == rounds:
             pending = failed
             break
+        if stop or deps.stopping(run_id):
+            stop, unrepaired, pending = stop or stopped_at("repair"), failed, []
+            break
         items = [{"index": i, "text": sentences[i]["text"], "passage_ids": sentences[i]["passage_ids"], **{k: sentences[i]["check"][k] for k in ("verdict", "reason")}} for i in failed]
-        repairs, u = repair(llm_for("writer"), items, texts)
+        try:
+            repairs, u = repair(llm_for("writer"), items, texts)
+        except RunStopped:  # the repair could pass the spend cap, or the run is stopping
+            stop, unrepaired, pending = stopped_at("repair"), failed, []
+            break
+        repairs_made += 1
         usage.append(usage_row("writer", u))
         by_index = {r["index"]: r for r in repairs if r.get("index") in failed}
         pending = []
@@ -107,6 +149,7 @@ def check_and_repair(
             if r and r.get("action") == "rewrite":
                 ids = [pid for pid in dict.fromkeys(r.get("passage_ids", [])) if pid in texts][:MAX_CITATIONS]
                 if ids and str(r.get("text", "")).strip():
+                    checked_as[i] = {k: sentences[i][k] for k in ("text", "claim", "passage_ids")}
                     sentences[i].update(text=r["text"].strip(), claim=(r.get("claim") or r["text"]).strip(), passage_ids=ids)
                     pending.append(i)
                     continue
@@ -115,10 +158,20 @@ def check_and_repair(
 
     for i in pending:  # still failing after the last round
         could_not_confirm.append(_unconfirmed(sentences[i], f"not supported after {rounds} repair rounds"))
-    removed = set(pending) | {i for i, s in enumerate(sentences) if s.get("dropped_by")}
+    if stop:
+        for i in unrepaired:
+            could_not_confirm.append(_unconfirmed(sentences[i], not_repaired(stop["by"]), stopped=True))
+        for i in unchecked:
+            # Its latest verdict is about the sentence before the rewrite, so that is the one listed; the rewrite was never checked.
+            sentences[i].update(checked_as[i])
+            could_not_confirm.append(_unconfirmed(sentences[i], not_repaired(stop["by"], rewritten=True), stopped=True))
+        stop["not_repaired"] = len(unrepaired) + len(unchecked)
+    removed = set(pending) | set(unrepaired) | set(unchecked) | {i for i, s in enumerate(sentences) if s.get("dropped_by")}
     kept = [s for i, s in enumerate(sentences) if i not in removed]
     final = [s["check"]["verdict"] for s in kept if s["kind"] == "fact"]
     checked = {"rounds": rounds, "first_round": _rates(first_round), "released": _rates(final), "removed": len(could_not_confirm)}
+    if stop:
+        checked["stopped"] = stop
     return {**draft, "sentences": kept, "could_not_confirm": could_not_confirm, "check": checked}, usage
 
 
@@ -149,8 +202,8 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         return {"draft": draft, "usage": deps.spend(run_id, usage)}
 
     def release_node(state: State) -> dict[str, Any]:
+        # No model call is left, so a stop asked for now does not hold back a report that has been checked.
         run_id = state["run_id"]
-        deps.check_stop(run_id)
         by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
         opts = RunOptions.from_dict(state.get("options"))
@@ -178,6 +231,11 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "against_question": draft.get("against_question"),
             "against_gaps": [g for r in state.get("reports", []) if r.get("against") for g in r["gaps"]],
         }
+        if (draft.get("check") or {}).get("stopped"):
+            # Stopped after a check round: release what passed, then end the run as stopped, as any stop does
+            # (whoever started the run marks it, with the cap's figures when the cap stopped it).
+            deps.store.update_run(run_id, report=report)
+            raise RunStopped(run_id)
         deps.store.update_run(run_id, report=report, usage=by_role, cost_usd=total, status="done")
         deps.notify(run_id, "done", {"cost_usd": total})
         return {"status": "done"}

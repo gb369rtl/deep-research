@@ -25,7 +25,7 @@ from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
 from .config import ROLE_LABELS
 from .copies import same_address
 from .costs import estimate, unpriced
-from .export import ending, filename, gathered_markdown, money, number_citations, number_findings, report_markdown
+from .export import filename, gathered_markdown, money, number_citations, number_findings, outcome, released_words, report_markdown, unconfirmed_why
 from .options import MAX_URLS, OptionsError, RunOptions, parse_options
 from .service import AlreadyFinished, NotReady, ResearchService
 
@@ -95,6 +95,7 @@ def create_app(service: ResearchService) -> FastAPI:
         kinds=labels.KINDS, kind_names=labels.NAMES, kind_examples=labels.EXAMPLES,
     )
     templates.env.filters["money"] = money
+    templates.env.globals.update(released_words=released_words, unconfirmed_why=unconfirmed_why)
     templates.env.filters["env_vars"] = env_vars_as_code
     store = service.deps.store
 
@@ -177,10 +178,12 @@ def create_app(service: ResearchService) -> FastAPI:
             "stop_requested": any(e["kind"] == "stop_requested" for e in events),
             "settings": run.get("settings") or {}, "options": options, "max_urls": MAX_URLS,
             "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
+            # How a run that did not finish ended, and whether it shows its report (checked as far as it got) or only the findings.
+            "outcome": outcome(run, events),
         }
-        if run["status"] in ("failed", "stopped"):
+        if run["status"] in ("failed", "stopped") and not report:
             context.update(_gathered(run_id))
-        elif run["status"] == "done":
+        elif report:
             context["pages_unread"] = [p for p in store.run_pages(run_id) if p["status"] != "ok"]
         elif run["status"] == "awaiting_plan":
             est = estimate_for(run)
@@ -210,6 +213,8 @@ def create_app(service: ResearchService) -> FastAPI:
     def run_json(run_id: str):
         run = run_or_404(run_id)
         body = json.loads(json.dumps(run, default=str))
+        if run["status"] in ("stopped", "failed"):  # the same sentences as the page and the export
+            body["outcome"] = outcome(run, store.events(run_id))
         if run["status"] == "awaiting_plan":  # what the proposed plan should cost, before anything is searched
             est = estimate_for(run)
             n = len(run.get("plan") or []) + (1 if RunOptions.from_dict(run.get("options")).is_contested else 0)
@@ -245,11 +250,12 @@ def create_app(service: ResearchService) -> FastAPI:
     @app.get("/runs/{run_id}/report.md")
     def export_markdown(run_id: str):
         run = run_or_404(run_id)
-        if run["status"] == "done" and run.get("report"):
-            text = report_markdown(run, store.passages(number_citations(run["report"])))
-        elif run["status"] in ("stopped", "failed"):
+        ended = outcome(run, store.events(run_id))
+        if run.get("report") and run["status"] in ("done", "stopped"):  # a stop during checking still releases the report
+            text = report_markdown(run, store.passages(number_citations(run["report"])), ended)
+        elif ended:
             findings = store.findings(run_id)
-            text = gathered_markdown(run, findings, store.run_pages(run_id), store.passages(number_findings(findings)), ending(run, store.events(run_id)))
+            text = gathered_markdown(run, findings, store.run_pages(run_id), store.passages(number_findings(findings)), ended["ending"], ended["note"])
         else:
             word = STATUS_WORDS.get(run["status"], run["status"])
             raise HTTPException(409, f"The run is still {word}. Its report can be exported once it is done, or what it gathered once it is stopped.")

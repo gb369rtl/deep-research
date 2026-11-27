@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from ..costs import RunStopped
 from ..llm import LLM, Usage, UserMessage
 
 SYSTEM = """\
@@ -103,10 +104,25 @@ def check_claim(llm: LLM, claim: str, passages: dict[int, str], effort: str | No
     return Verdict(verdict, quote, str(data.get("reason") or "")[:500], pid is not None, pid, start, end, resp.usage)
 
 
-def check_all(llm_for, claims: list[tuple[str, dict[int, str]]], workers: int = 8, effort: str | None = "low") -> list[Verdict]:
-    """Check many claims in parallel; each gets its own model client."""
+def check_all(
+    llm_for, claims: list[tuple[str, dict[int, str]]], workers: int = 8, effort: str | None = "low", *, partial: bool = False,
+) -> list[Verdict | None]:
+    """Check many claims in parallel; each gets its own model client.
+
+    With `partial`, a claim whose call the run refused (it is stopping, or the
+    call could pass its spend cap) gets None instead of ending the whole batch.
+    """
+
+    def one(c: tuple[str, dict[int, str]]) -> Verdict | None:
+        try:
+            return check_claim(llm_for("checker"), c[0], c[1], effort)
+        except RunStopped:
+            if partial:
+                return None
+            raise
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(lambda c: check_claim(llm_for("checker"), c[0], c[1], effort), claims))
+        return list(pool.map(one, claims))
 
 
 REPAIR_SYSTEM = """\
