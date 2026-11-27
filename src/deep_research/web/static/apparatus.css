@@ -32,6 +32,10 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .masthead a { font: 600 15px/20px var(--sans); text-decoration: none; }
 .masthead span { color: var(--ink-2); font-size: 13px; }
 .masthead .mode { margin-left: auto; color: var(--ink); font-weight: 600; }
+@media (max-width: 640px) {
+  .masthead { flex-wrap: wrap; gap: 4px 16px; padding: 14px 20px; }
+  .masthead .tagline { display: none; }
+}
 
 .single { max-width: 44rem; margin: 48px auto 96px; padding: 0 24px; }
 .single.wide { max-width: 68rem; }
@@ -46,6 +50,11 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .colophon h2.label { font-family: var(--sans); margin: 16px 0 8px; }
 .colophon .register th { width: 8rem; font-weight: 500; border-bottom-color: var(--hair); }
 .colophon .meta { color: var(--ink-2); }
+@media (max-width: 640px) {
+  .colophon .register th, .colophon .register td { display: block; width: auto; height: auto; }
+  .colophon .register th { padding: 8px 0 0; border-bottom: 0; color: var(--ink-2); }
+  .colophon .register td { padding: 0 0 8px; }
+}
 .problems { margin: 0 0 8px; padding-left: 20px; font-weight: 600; max-width: 64ch; }
 .problems li + li { margin-top: 6px; }
 .detail { margin-top: 16px; color: var(--ink-2); font-size: 14px; }
@@ -84,6 +93,7 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
   .history td { display: inline; height: auto; padding: 0; border: 0; color: var(--ink-2); }
   .history td.q { display: block; margin-bottom: 4px; color: var(--ink); }
   .history td:nth-child(n+3)::before { content: " · "; }
+  .history td.unknown { display: none; }
   .history .unit { display: inline; }
 }
 
@@ -112,6 +122,7 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .sources .meta { color: var(--ink-2); }
 .linkish { background: none; color: var(--ink); border: 0; padding: 0; font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
 .receipt th { width: 11rem; }
+@media (max-width: 640px) { .receipt th { width: 7rem; } }
 .export { list-style: none; padding: 0; margin: 0; }
 .export li { margin: 4px 0; }
 .export a, .export .linkish { font: 400 13px/20px var(--sans); }

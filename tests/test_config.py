@@ -89,10 +89,10 @@ def test_errors_become_sentences():
 def test_the_form_says_what_to_set_and_will_not_start(store, corpus, no_keys):  # noqa: F811
     http = app_with(store, corpus, live_config(Roles(), env={}))
     page = http.get("/").text
-    assert "Not ready to research yet" in page and "Set TAVILY_API_KEY" in page and "Set ANTHROPIC_API_KEY" in page
+    assert "Not ready to research yet" in page and "Set <code>TAVILY_API_KEY</code> to search" in page and "Set <code>ANTHROPIC_API_KEY</code>:" in page
     assert "<button type=\"submit\" disabled>" in page
     resp = http.post("/runs", data={"question": "Will this run?"}, follow_redirects=False)
-    assert resp.status_code == 503 and "Set TAVILY_API_KEY" in resp.text and "Will this run?" in resp.text
+    assert resp.status_code == 503 and "Set <code>TAVILY_API_KEY</code>" in resp.text and "Will this run?" in resp.text
     assert store.runs() == []
 
 

@@ -22,7 +22,7 @@
           <td class="q"><a href="/runs/{{ r.id }}">{{ r.question }}</a>{% if r.mode == "demo" %} <span class="meta">· demo</span>{% endif %}</td>
           <td class="status">{{ status_words.get(r.status, r.status) }}</td>
           <td class="num">{{ r.sources }}<span class="unit"> {{ "source" if r.sources == 1 else "sources" }}</span></td>
-          <td class="num">{{ r.cost_usd | money }}</td>
+          <td class="num{% if r.cost_usd is none %} unknown{% endif %}">{{ r.cost_usd | money }}</td>
           <td class="num"><time datetime="{{ r.started_at.isoformat() }}">{{ r.started_at.strftime("%Y-%m-%d %H:%M") }}</time></td>
         </tr>
       {% endfor %}
