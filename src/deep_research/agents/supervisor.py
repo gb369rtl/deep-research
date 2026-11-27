@@ -30,7 +30,10 @@ You plan research. Restate the user's question precisely, then decide how much r
 - simple: one fact or a short answer with a clear source
 - comparative: comparing a few things, or one topic from a few angles
 - complex: many parts, conflicting evidence, or a judgement across many sources
-If the question is ambiguous in a way that would change the research, write one clarifying question; otherwise leave it empty."""
+If the question is ambiguous in a way that would change the research, write one clarifying question; otherwise leave it empty.
+
+Decide whether the question is contested: informed sources disagree on the answer, or it asks for a judgement on a disputed matter (policy, health, economic or social effects, safety, "is X good or bad", "does X work"). A plain factual lookup is not contested.
+Whatever you decide, write one sub-question that would find the strongest evidence against the most likely answer, specific enough for a searcher to act on. If the question is contested, that sub-question is searched too."""
 
 SCOPE_SCHEMA = {
     "type": "object",
@@ -38,8 +41,10 @@ SCOPE_SCHEMA = {
         "restated": {"type": "string"},
         "tier": {"type": "string", "enum": list(TIERS)},
         "clarifying_question": {"type": "string"},
+        "contested": {"type": "boolean"},
+        "against": {"type": "string"},
     },
-    "required": ["restated", "tier", "clarifying_question"],
+    "required": ["restated", "tier", "clarifying_question", "contested", "against"],
     "additionalProperties": False,
 }
 
@@ -63,13 +68,21 @@ class Scope:
     tier: str
     clarifying_question: str
     usage: Usage
+    contested: bool = False  # informed sources disagree on the answer
+    against: str = ""  # a sub-question that looks for the strongest evidence against the likely answer
+
+
+def default_against(question: str) -> str:
+    return f"What is the strongest evidence against the most likely answer to: {question.strip().rstrip('?')}?"
 
 
 def scope(llm: LLM, question: str, effort: str | None = "medium") -> Scope:
     resp = llm.complete(system=SCOPE_SYSTEM, messages=[UserMessage(question)], json_schema=SCOPE_SCHEMA, effort=effort)
     data = json.loads(resp.text or "{}")
     tier = data.get("tier") if data.get("tier") in TIERS else "comparative"
-    return Scope(str(data.get("restated") or question), tier, str(data.get("clarifying_question") or ""), resp.usage)
+    restated = str(data.get("restated") or question)
+    against = str(data.get("against") or "").strip() or default_against(restated)
+    return Scope(restated, tier, str(data.get("clarifying_question") or ""), resp.usage, data.get("contested") is True, against)
 
 
 def plan(llm: LLM, question: str, tier: str, effort: str | None = "medium") -> tuple[list[str], Usage]:

@@ -88,10 +88,17 @@ class _Site:
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
 
 
+# The demo's supervisor calls a question contested when it asks for a judgement of harm or change.
+CONTESTED_WORDS = ("harm", "hurt", "damag", "declin", "disappear", "affect", "fall", "should", "worse", "better", "cause")
+AGAINST = "Do any counts stay close to their long-term average, against the idea of a decline?"
+
+
 def _supervisor() -> ScriptedLLM:
     def turn(req):
         if req.system == sup.SCOPE_SYSTEM:
-            return Turn(text=json.dumps({"restated": req.messages[0].text, "tier": "simple", "clarifying_question": ""}))
+            question = req.messages[0].text
+            contested = any(w in question.lower() for w in CONTESTED_WORDS)
+            return Turn(text=json.dumps({"restated": question, "tier": "simple", "clarifying_question": "", "contested": contested, "against": AGAINST}))
         if req.system.startswith("You split a research question"):
             return Turn(text=json.dumps({"sub_questions": PLAN}))
         return Turn(text=json.dumps({"sub_questions": []}))
@@ -126,15 +133,22 @@ def _writer() -> ScriptedLLM:
         if req.system.startswith("Some sentences of a research report failed"):
             repairs = [{"index": int(i), "action": "drop", "text": "", "claim": "", "passage_ids": []} for i in re.findall(r"^(\d+)\. ", text, re.M)]
             return Turn(text=json.dumps({"repairs": repairs}))
-        facts = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(r"^- (.+) \(passages ([\d, ]+)\)$", text, re.M)]
+        main, _, opposing = text.partition("Findings from the search for evidence against:")
+        opposing = opposing.split("\n\nThe passages:", 1)[0]
+        pattern = r"^- (.+) \(passages ([\d, ]+)\)$"
+        facts = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, main, re.M)]
+        against = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, opposing, re.M)]
         planted = {"text": "The marina has been closed since 2025.", "kind": "fact", "claim": "The marina has been closed since 2025.", "passage_ids": facts[0]["passage_ids"] if facts else []}
+        # What is cited as evidence against is not repeated among the findings.
+        opposed = {pid for f in against for pid in f["passage_ids"]}
+        facts = [f for f in facts if not set(f["passage_ids"]) & opposed]
         marina = [f for f in facts if "marina" in f["text"].lower()]
         counts = [f for f in facts if f not in marina]
         sections = [
             {"heading": "What the counts show", "sentences": [{"text": "Three kinds of source bear on the question.", "kind": "framing", "claim": "", "passage_ids": []}, *counts]},
             {"heading": "Near the marina", "sentences": [*marina, planted]},
         ]
-        return Turn(text=json.dumps({"title": "How the lake's nesting population is changing", "sections": sections, "disagreements": [], "not_found": ["Counts from before 2015."]}))
+        return Turn(text=json.dumps({"title": "How the lake's nesting population is changing", "sections": sections, "disagreements": [], "not_found": ["Counts from before 2015."], "against": against}))
 
     return ScriptedLLM(turn, model="demo-writer")
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -67,6 +67,14 @@ class RunOptions:
     deny: tuple[str, ...] = ()
     prefer: tuple[str, ...] = ()  # source types (labels.KINDS) opened first
     avoid: tuple[str, ...] = ()  # source types a web run does not read
+    contested: bool | None = None  # the person's choice; None follows the supervisor's judgement
+    judged: bool = False  # the supervisor judged the question contested
+    against: str = ""  # the sub-question that looks for evidence against the likely answer
+
+    @property
+    def is_contested(self) -> bool:
+        """The run looks for evidence against its main finding, and its report has a section for it."""
+        return self.judged if self.contested is None else self.contested
 
     @property
     def mine(self) -> bool:
@@ -108,6 +116,7 @@ class RunOptions:
         return {
             "mode": self.mode, "urls": list(self.urls), "allow": list(self.allow), "deny": list(self.deny),
             "prefer": list(self.prefer), "avoid": list(self.avoid),
+            "contested": self.contested, "judged": self.judged, "against": self.against,
         }
 
     @classmethod
@@ -118,6 +127,7 @@ class RunOptions:
         return cls(
             mode, tuple(data.get("urls") or ()), tuple(data.get("allow") or ()), tuple(data.get("deny") or ()),
             tuple(k for k in data.get("prefer") or () if k in KINDS), tuple(k for k in data.get("avoid") or () if k in KINDS),
+            data.get("contested") if isinstance(data.get("contested"), bool) else None, data.get("judged") is True, str(data.get("against") or ""),
         )
 
 
@@ -151,9 +161,24 @@ def _kinds(value: Any, label: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(raw))
 
 
-def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True) -> RunOptions:
-    """Check what the plan editor, the API or the command line sent, and say in a sentence what is wrong."""
-    body = body or {}
+def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True, judged: RunOptions | None = None) -> RunOptions:
+    """Check what the plan editor, the API or the command line sent, and say in a sentence what is wrong.
+
+    `judged` is what the run already holds (the supervisor's judgement and its
+    sub-question against the likely answer); the person's choices go on top.
+    """
+    opts = _parse(body or {}, web_search)
+    contested = (body or {}).get("contested")
+    if contested is not None and not isinstance(contested, bool):
+        raise OptionsError("Say whether the question is contested with true or false.")
+    against = " ".join(str((body or {}).get("against") or "").split())
+    if len(against) > 500:
+        raise OptionsError("Keep the sub-question that looks for evidence against under 500 characters.")
+    held = judged or RunOptions()
+    return replace(opts, contested=contested, judged=held.judged, against=against or held.against)
+
+
+def _parse(body: Mapping[str, Any], web_search: bool) -> RunOptions:
     sources = body.get("sources") or {}
     prefer, avoid = _kinds(body.get("prefer"), "prefer"), _kinds(body.get("avoid"), "avoid")
     clash = [k for k in prefer if k in avoid]

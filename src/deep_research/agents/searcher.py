@@ -99,6 +99,10 @@ TOOLS = [
 ]
 
 
+AGAINST_RULE = """
+
+The question is contested, and your sub-question looks for the strongest evidence against the most likely answer. Search for sources that contradict, qualify or weaken it: other studies, other data, official positions, informed critics. Report only what the passages state. If you find nothing that argues against it, say so under gaps; never report supporting evidence as if it were opposing."""
+
 LISTED_SEARCH = "Search the pages listed for this run (not the web). Returns titles, addresses and each page's best-matching passage."
 
 
@@ -163,6 +167,7 @@ class Searcher:
         budget: SearchBudget = SearchBudget(),
         user_urls: set[str] | None = None,
         policy: RunOptions | None = None,
+        against: bool = False,
         effort: str | None = "medium",
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         should_stop: Callable[[], bool] | None = None,
@@ -172,6 +177,7 @@ class Searcher:
         self.allowed: set[str] = set(user_urls or ())
         self.listed = len(user_urls or ())
         self.policy = policy
+        self.against = against
         self.terms: set[str] = set()
         self.shown: set[int] = set()
         self.searches = 0
@@ -253,6 +259,8 @@ class Searcher:
 
     def run(self, sub_question: str, question: str) -> SearcherReport:
         system = SYSTEM.format(searches=self.budget.searches, pages=self.budget.pages) + sources_rule(self.policy, self.listed) + types_rule(self.policy)
+        if self.against:
+            system += AGAINST_RULE
         tools = TOOLS
         if self.policy is not None and self.policy.mine:
             tools = [replace(t, description=LISTED_SEARCH) if t.name == "web_search" else t for t in TOOLS]

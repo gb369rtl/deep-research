@@ -103,7 +103,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         options = parse_options(
             {
                 "sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []},
-                "prefer": args.prefer or [], "avoid": args.avoid or [],
+                "prefer": args.prefer or [], "avoid": args.avoid or [], "contested": args.contested,
             },
             web_search=cfg.web_search,
         )
@@ -226,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")
     ask.add_argument("--prefer", nargs="+", metavar="TYPE", help="source types to open first: official, research, news, reference, company, blog, forum, unknown")
     ask.add_argument("--avoid", nargs="+", metavar="TYPE", help="source types a web search does not read")
+    ask.add_argument(
+        "--contested", action=argparse.BooleanOptionalAction, default=None,
+        help="look (or, with --no-contested, do not look) for evidence against the likely answer; by default the supervisor decides",
+    )
     roles(ask)
     ask.set_defaults(func=cmd_ask)
     demo = sub.add_parser("demo", help="the web app with scripted models and an invented corpus; no keys needed")

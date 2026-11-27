@@ -13,10 +13,15 @@ from deep_research.agents import supervisor as sup
 from deep_research.llm import ScriptedLLM, ToolResultsMessage, Turn
 
 
-def supervisor_llm(plan: list[str], follow_ups: list[str] | None = None, tier: str = "complex") -> ScriptedLLM:
+def supervisor_llm(plan: list[str], follow_ups: list[str] | None = None, tier: str = "complex", contested: bool | None = None, against: str = "") -> ScriptedLLM:
+    """`contested` None leaves the judgement out of the answer, as an older model reply would."""
+
     def turn(req):
         if req.system == sup.SCOPE_SYSTEM:
-            return Turn(text=json.dumps({"restated": req.messages[0].text, "tier": tier, "clarifying_question": ""}))
+            scope = {"restated": req.messages[0].text, "tier": tier, "clarifying_question": ""}
+            if contested is not None:
+                scope |= {"contested": contested, "against": against}
+            return Turn(text=json.dumps(scope))
         if req.system.startswith("You split a research question"):
             return Turn(text=json.dumps({"sub_questions": plan}))
         return Turn(text=json.dumps({"sub_questions": follow_ups or []}))

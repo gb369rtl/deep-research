@@ -15,7 +15,7 @@ import operator
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Annotated, Any, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -108,6 +108,7 @@ class SearchTask(TypedDict):
     index: int
     options: dict[str, Any]
     source_pages: list[int]
+    against: bool  # this searcher looks for evidence against the likely answer
 
 
 def usage_row(role: str, u: Usage) -> dict[str, Any]:
@@ -121,6 +122,7 @@ def draft_to_dict(draft: Draft) -> dict[str, Any]:
         "disagreements": draft.disagreements,
         "not_found": draft.not_found,
         "dropped": draft.dropped,
+        "against_question": draft.against_question,
     }
 
 
@@ -136,10 +138,13 @@ def build_graph(
     def scope_node(state: State) -> dict[str, Any]:
         deps.check_stop(state["run_id"])
         s = supervisor.scope(deps.llm_for("supervisor"), state["question"])
-        deps.store.update_run(state["run_id"], tier=s.tier, status="planning")
-        deps.notify(state["run_id"], "scope", {"tier": s.tier, "restated": s.restated})
+        # The supervisor's judgement of whether the question is contested, and its sub-question against the likely answer.
+        held = RunOptions.from_dict(state.get("options"))
+        opts = replace(held, judged=s.contested, against=held.against or s.against).to_dict()
+        deps.store.update_run(state["run_id"], tier=s.tier, status="planning", options=opts)
+        deps.notify(state["run_id"], "scope", {"tier": s.tier, "restated": s.restated, "contested": s.contested})
         usage = deps.spend(state["run_id"], [usage_row("supervisor", s.usage)])
-        return {"restated": s.restated, "tier": s.tier, "clarifying_question": s.clarifying_question, "usage": usage}
+        return {"restated": s.restated, "tier": s.tier, "clarifying_question": s.clarifying_question, "usage": usage, "options": opts}
 
     def plan_node(state: State) -> dict[str, Any]:
         deps.check_stop(state["run_id"])
@@ -157,7 +162,10 @@ def build_graph(
         # The person sends back the plan, or the plan and the run's options (checked by the API or the CLI).
         plan, options = (edited.get("plan"), edited.get("options")) if isinstance(edited, dict) else (edited, None)
         subs = [str(s).strip() for s in (plan or []) if str(s).strip()] or state["plan"]
-        opts = RunOptions.from_dict(options if options is not None else state.get("options")).to_dict()
+        held = RunOptions.from_dict(state.get("options"))
+        chosen = RunOptions.from_dict(options) if options is not None else held
+        # The supervisor's judgement stays on record; the person's choice of whether to look for evidence against wins.
+        opts = replace(chosen, judged=held.judged, against=chosen.against or held.against).to_dict()
         deps.store.update_run(state["run_id"], plan=subs, options=opts)
         return {"plan": subs, "options": opts}
 
@@ -185,18 +193,19 @@ def build_graph(
             raise RunProblem(f"None of the pages you listed could be read ({why}). List other pages, or search the web.")
         return {"source_pages": pages}
 
-    def tasks(state: State, questions: list[str], wave: int) -> list[Send]:
+    def tasks(state: State, questions: list[str], wave: int, against: str = "") -> list[Send]:
+        jobs = [(q, False) for q in questions] + ([(against, True)] if against else [])
         return [
             Send("searcher", SearchTask(
                 run_id=state["run_id"], question=state["restated"], sub_question=q, tier=state["tier"], wave=wave, index=i,
-                options=state.get("options") or {}, source_pages=state.get("source_pages") or [],
+                options=state.get("options") or {}, source_pages=state.get("source_pages") or [], against=is_against,
             ))
-            for i, q in enumerate(questions, start=1)
+            for i, (q, is_against) in enumerate(jobs, start=1)
         ]
 
     def fan_out(state: State) -> list[Send]:
         deps.store.update_run(state["run_id"], status="searching")
-        return tasks(state, state["plan"], 1)
+        return tasks(state, state["plan"], 1, against_question(state))
 
     def searcher_node(task: SearchTask) -> dict[str, Any]:
         deps.check_stop(task["run_id"])
@@ -216,6 +225,7 @@ def build_graph(
             budget=supervisor.TIERS[task["tier"]].budget,
             user_urls=listed,
             policy=policy,
+            against=task.get("against", False),
             emit=deps.emit,
             should_stop=lambda: deps.stopping(task["run_id"]),
         )
@@ -232,6 +242,7 @@ def build_graph(
             "searches_used": r.searches_used,
             "pages": r.pages,
             "finished": r.finished,
+            "against": task.get("against", False),
         }
         return {"reports": [report], "usage": usage}
 
@@ -240,7 +251,8 @@ def build_graph(
         # One follow-up wave at most: once wave 2 has reported, go on to writing.
         if any(r["wave"] == 2 for r in state.get("reports", [])):
             return {"follow_ups": []}
-        follow, u = supervisor.gap_check(deps.llm_for("supervisor"), state["restated"], state["plan"], state.get("reports", []))
+        searched = state["plan"] + ([against_question(state)] if against_question(state) else [])
+        follow, u = supervisor.gap_check(deps.llm_for("supervisor"), state["restated"], searched, state.get("reports", []))
         deps.notify(state["run_id"], "gap_check", {"follow_ups": follow})
         return {"follow_ups": follow, "usage": deps.spend(state["run_id"], [usage_row("supervisor", u)])}
 
@@ -252,9 +264,13 @@ def build_graph(
         deps.check_stop(state["run_id"])
         deps.store.update_run(state["run_id"], status="writing")
         reports = state.get("reports", [])
-        findings = [f for r in reports for f in r["findings"]]
+        findings = [f for r in reports if not r.get("against") for f in r["findings"]]
+        opposing = [f for r in reports if r.get("against") for f in r["findings"]]
         plan_all = state["plan"] + [r["sub_question"] for r in reports if r["wave"] == 2]
-        draft = write_report(llm=deps.llm_for("writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings)
+        draft = write_report(
+            llm=deps.llm_for("writer"), store=deps.store, question=state["restated"], plan=plan_all, findings=findings,
+            against=opposing, against_question=against_question(state) or None,
+        )
         deps.notify(state["run_id"], "draft", {"facts": len(draft.facts), "dropped": len(draft.dropped)})
         return {"draft": draft_to_dict(draft), "usage": deps.spend(state["run_id"], [usage_row("writer", draft.usage)])}
 
@@ -275,6 +291,14 @@ def build_graph(
     g.add_conditional_edges("gap_check", after_gap, ["searcher", "write"])
     g.add_edge("write", extend(g) if extend else END)
     return g.compile(checkpointer=checkpointer or InMemorySaver())
+
+
+def against_question(state: State) -> str:
+    """The sub-question that looks for evidence against the likely answer, when the run is contested; else empty."""
+    opts = RunOptions.from_dict(state.get("options"))
+    if not opts.is_contested:
+        return ""
+    return opts.against or supervisor.default_against(state.get("restated") or state["question"])
 
 
 def new_run_id() -> str:
