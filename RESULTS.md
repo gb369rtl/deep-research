@@ -26,6 +26,20 @@ Question: *How has the US federal minimum wage changed since 1938, and what does
 
 Reproduce run 4 (needs only `ANTHROPIC_API_KEY`; start PostgreSQL first, as in Quick start): `uv run deep-research ask "<the question>" --sources <the six URLs> --prefer official --contested --spend-cap 1.10 --supervisor anthropic:claude-opus-5-5 --searcher anthropic:claude-haiku-5-5 --writer anthropic:claude-opus-5-5 --checker anthropic:claude-haiku-5-5 --yes`. With a cap of about $1.60 the repair rounds would run as well.
 
+## A fifth run with real models, which failed (2026-11-28)
+
+The same question, the same six pages and the same models as run 4, with a spend cap of $1.60 so that the repair rounds could run this time, on the Linux server below through the budget gate (`--prefer official --contested --spend-cap 1.60`, Opus 5.5 supervisor and writer, Haiku 5.5 searchers and checker).
+
+| Run | Spend cap | What happened | Facts checked | Repaired | Removed | Time | Cost |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 5 | $1.60 | Judged complex and contested; 6 sub-questions plus the search for evidence against; estimate "about $0.40, up to $0.79". The six pages were read and stored; 6 of the 7 searchers finished, with 99 findings. The seventh (Haiku 5.5) called `finish` with its findings as plain strings instead of objects with a claim and passage numbers, and the searcher crashed on them (`AttributeError: 'str' object has no attribute 'get'`). Nothing was written or checked. | 0 | 0 | 0 | 41 s | $0.08 |
+
+- **Time** is from the run's creation to its last stored event (40.8 s); the command took 42 s. **Cost** is the budget gate's ledger for those 42 s: $0.0772, of which 2 Opus 5.5 calls (the supervisor's scope and plan) cost $0.0221 and 34 Haiku 5.5 calls (the searchers) $0.0552.
+- **A second fault:** `ask` let the exception out, so the run stayed "searching" in the database with no cost recorded, where the web app would have marked it failed. Its failure and its cost were added to its record afterwards, from the log and the ledger, and the replay says so.
+- **Both fixed the same day:** a finding that is not an object is now rejected like any finding that cites no passage (and findings sent as one JSON string are read); `ask` records an unexpected failure as a failed run with a sentence, its cost so far and the technical detail. `tests/test_malformed.py` replays the crash through `ask --sources --yes`; it fails on the old code with the same `AttributeError`.
+- **No run with repair rounds yet.** One more run was allowed after the fixes, but the permission system on the server refused to start it, so how many failed facts the repair rounds recover with real models is still not measured. The command is the one under "Reproduce run 4" above with `--spend-cap 1.60`; about $1.69 of the project's allowance at the gate is left.
+- The run's record (its findings, the passages they cite, the register and the plan as approved) is in [replay/data/aceb0cbb0b57.json](replay/data/aceb0cbb0b57.json) and replayed at https://gb369rtl.github.io/deep-research/.
+
 ## Where things stand (2026-11-20)
 
 The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate. (This was the state on 2026-11-20. The first real-model runs, of one question, are in the block above; the rates in this table still need the evaluation.)
@@ -96,7 +110,7 @@ Used for the build and the 2026-11-20 checks:
 - OS: Windows 11 Home; Docker Desktop with Docker Engine 29.1.3
 - Python 3.14.10; LangGraph 1.2.24; PostgreSQL 19 (`postgres:19-alpine`)
 
-Used for both 2026-11-27 blocks:
+Used for the 2026-11-27 and 2026-11-28 blocks:
 
 - CPU: AMD EPYC 9J14 96-Core Processor, 8 cores available (cloud virtual machine)
 - Memory: 31 GB
@@ -106,4 +120,4 @@ Used for both 2026-11-27 blocks:
 
 ## Models
 
-The four real runs of 2026-11-27 (block above) used Claude Opus 5.5 and Claude Haiku 5.5, named per role there. The defaults for the evaluation are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
+The four real runs of 2026-11-27 and the failed fifth run of 2026-11-28 (blocks above) used Claude Opus 5.5 and Claude Haiku 5.5, named per role there. The defaults for the evaluation are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
