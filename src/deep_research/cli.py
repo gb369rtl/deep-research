@@ -173,6 +173,18 @@ def cmd_ask(args: argparse.Namespace) -> int:
             print(gathered_markdown(run, findings, deps.store.run_pages(run_id), deps.store.passages(number_findings(findings)), ended["ending"], ended["note"]))
         print(f"Run {run_id}: {ended['ending']} {ended['note']}", file=sys.stderr)
         return 3
+    except Exception as exc:  # anything else: record the run as failed, with what it cost, as the web app does
+        from .explain import explain, technical
+
+        stage = str((deps.store.run(run_id) or {}).get("status") or "").replace("_", " ")
+        rows = deps.usage_so_far(run_id)
+        by_role, total = summarise_usage(rows) if rows else ({}, None)
+        sentence = explain(exc, stage)
+        deps.store.update_run(run_id, status="failed", error=sentence, usage=by_role or None, cost_usd=total)
+        deps.store.event(run_id, "failed", {"stage": stage, "detail": technical(exc)})
+        print(f"Run {run_id} failed: {sentence} Cost so far: {money(total)}.", file=sys.stderr)
+        print(f"  {technical(exc)}", file=sys.stderr)
+        return 1
     run = deps.store.run(run_id)
     # The same Markdown as the web page's export, so the terminal and the download agree.
     print(report_markdown(run, deps.store.passages(number_citations(run["report"]))))
