@@ -1,0 +1,5 @@
+{# The replay's footer: what the pages are, where the code is, and the licence of quoted text. #}
+<footer class="replay-foot">
+  {% if replay.licence %}<p>{{ replay.licence }}</p>{% endif %}
+  <p>A static replay of recorded runs, built from <code>replay/data</code> by <code>deep-research replay</code>. <a href="{{ replay.repo }}">The repository</a> · <a href="{{ replay.quick_start }}">Run it yourself</a> · <a href="{{ replay.results }}">RESULTS.md</a></p>
+</footer>

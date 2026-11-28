@@ -5,6 +5,7 @@
     deep-research ask "question" [--yes] [--sources URL ...] one run in the terminal; prints the report
     deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
     deep-research export RUN_ID [--out run.json]           a finished or stopped run as JSON, for the replay
+    deep-research replay [--data replay/data] [--out _site]  static pages of recorded runs, for GitHub Pages
     deep-research eval consistency --k 3 --n 5             run each question k times; how much do the runs agree?
 
 Settings come from the environment: DEEP_RESEARCH_DSN (PostgreSQL), DEEP_RESEARCH_SEARCH
@@ -297,6 +298,25 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_replay(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .replay import build, check_site
+
+    out = Path(args.out)
+    try:
+        written = build(Path(args.data), out)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    problems = check_site(out)
+    pages = sum(1 for p in written if p.suffix == ".html")
+    print(f"{pages} pages and {len(written) - pages} other files -> {out}/", file=sys.stderr)
+    for problem in problems:
+        print(f"  broken: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="deep-research", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -354,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("run_id")
     export.add_argument("--out", default="-", help="the file to write (default: standard output)")
     export.set_defaults(func=cmd_export)
+    rep = sub.add_parser("replay", help="render the recorded runs in replay/data as static pages (no server, no keys)")
+    rep.add_argument("--data", default="replay/data", help="the folder with replays.json and the recorded runs")
+    rep.add_argument("--out", default="_site", help="the folder to write the site to (emptied first)")
+    rep.set_defaults(func=cmd_replay)
     args = parser.parse_args(argv)
     return args.func(args)
 

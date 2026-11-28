@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="single">
-  <form class="ask" method="post" action="/runs">
+  <form class="ask" method="post" action="{{ root }}runs">
     <label for="q">Question</label>
     <textarea id="q" name="question" rows="3" required placeholder="What does the evidence say about…"{% if not config.ready %} aria-describedby="problems"{% endif %}>{{ question }}</textarea>
     {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
@@ -19,7 +19,7 @@
       <tbody>
       {% for r in runs %}
         <tr>
-          <td class="q"><a href="/runs/{{ r.id }}">{{ r.question }}</a>{% if r.mode == "demo" %} <span class="meta">· demo</span>{% endif %}</td>
+          <td class="q"><a href="{{ root }}runs/{{ r.id }}">{{ r.question }}</a>{% if r.mode == "demo" %} <span class="meta">· demo</span>{% endif %}</td>
           <td class="status">{{ status_words.get(r.status, r.status) }}</td>
           <td class="num">{{ r.sources }}<span class="unit"> {{ "source" if r.sources == 1 else "sources" }}</span></td>
           <td class="num{% if r.cost_usd is none %} unknown{% endif %}">{{ r.cost_usd | money }}</td>

@@ -196,11 +196,48 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
   .register tr.new td:last-child::after { content: " · new"; color: var(--ink-2); }
 }
 
+/* The replay: a slim band saying what the page is, a note where a control is not live, and a footer. */
+.replay-band { margin: 0; padding: 7px 32px; background: var(--ink); color: var(--page); font: 500 13px/20px var(--sans); }
+.replay-band a { color: var(--page); }
+.replay-about { margin: 0; padding: 8px 32px; background: var(--margin); border-bottom: 1px solid var(--hair); color: var(--ink); font: 400 14px/22px var(--sans); }
+.replay-about span { display: block; max-width: 110ch; }
+.replay-note { font: 400 14px/22px var(--sans); color: var(--ink-2); margin: 16px 0; }
+.replay-foot { margin: 0; padding: 24px 32px 48px; border-top: 1px solid var(--hair); font: 400 13px/20px var(--sans); color: var(--ink-2); }
+.replay-foot p { margin: 0 0 8px; max-width: 90ch; }
+.replay-foot a { color: var(--ink-2); }
+fieldset.frozen { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.frozen .outline .text { cursor: default; }
+.passage .licence { margin: 10px 0 0; }
+.passage .licence a { color: var(--ink-2); }
+@media (max-width: 640px) {
+  .replay-band, .replay-about { padding-left: 20px; padding-right: 20px; }
+  .replay-foot { padding: 20px 20px 40px; }
+}
+
+/* The replay's landing page: the same column, registers and rules as the home page. */
+.lede { font: 400 19px/30px var(--serif); margin: 0 0 8px; max-width: 64ch; }
+.landing h2 { margin-top: 44px; }
+.landing p, .landing li { max-width: 64ch; }
+.landing ul { padding-left: 20px; }
+.landing li + li { margin-top: 8px; }
+.replays td { padding-top: 8px; padding-bottom: 8px; height: auto; }
+.replays .q a { font-weight: 500; }
+.replays .what { display: block; color: var(--ink-2); font-size: 13px; line-height: 20px; margin-top: 2px; }
+.replays .also { display: block; font-size: 13px; line-height: 20px; margin-top: 2px; }
+.code { margin: 12px 0; padding: 12px 14px; background: var(--margin); border-left: 2px solid var(--rule); overflow-x: auto; font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.recorded-file { margin: 16px 0 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 15px/25px var(--serif); }
+@media (max-width: 640px) {
+  .replays thead { display: none; }
+  .replays tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .replays td { display: block; padding: 0; border: 0; }
+  .replays td.num { text-align: left; color: var(--ink-2); }
+}
+
 /* Print, and the browser's "save as PDF": one column, the text and its sources, no controls. */
 @media print {
   @page { margin: 18mm 17mm 20mm; }
   body { background: #fff; font-size: 9.5pt; line-height: 1.45; }
-  .masthead, .outline-col, .margin, .stop, .again, .export, .plan-actions, .detail summary { display: none !important; }
+  .masthead, .outline-col, .margin, .stop, .again, .export, .plan-actions, .detail summary, .replay-note, .replay-foot { display: none !important; }
   .edition, .single, .single.wide { display: block; max-width: none; margin: 0; padding: 0; }
   .print-only { display: block; }
   .text { font-size: 11pt; line-height: 1.55; }

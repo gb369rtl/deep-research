@@ -21,7 +21,7 @@ from .agents.supervisor import TIERS
 from .config import ROLE_LABELS, Config
 from .copies import same_address
 from .costs import Estimate
-from .export import money, number_citations, number_findings, outcome, released_words, unconfirmed_why
+from .export import gathered_markdown, money, number_citations, number_findings, outcome, released_words, report_markdown, unconfirmed_why
 from .options import MAX_URLS, RunOptions
 
 TEMPLATES = Path(__file__).resolve().parent / "web" / "templates"
@@ -155,3 +155,14 @@ def gathered(store: Any, run_id: str) -> dict[str, Any]:
         "pages_read": [{**p, "domain": urlsplit(p["url"]).netloc, "label": labels.of(p)} for p in pages if p["status"] == "ok"],
         "pages_unread": [p for p in pages if p["status"] != "ok"],
     }
+
+
+def run_markdown(store: Any, run: dict[str, Any]) -> str | None:
+    """The run as Markdown: its report (finished, or released by a stop during checking), or what a stopped or failed run gathered; None while it runs."""
+    ended = outcome(run, store.events(run["id"]))
+    if run.get("report") and run["status"] in ("done", "stopped"):
+        return report_markdown(run, store.passages(number_citations(run["report"])), ended)
+    if ended:
+        findings = store.findings(run["id"])
+        return gathered_markdown(run, findings, store.run_pages(run["id"]), store.passages(number_findings(findings)), ended["ending"], ended["note"])
+    return None

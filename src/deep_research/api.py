@@ -20,9 +20,9 @@ from pydantic import BaseModel
 from . import __version__
 from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
 from .costs import estimate, unpriced
-from .export import filename, gathered_markdown, money, number_citations, number_findings, outcome, report_markdown
+from .export import filename, money, outcome
 from .options import OptionsError, RunOptions, parse_options
-from .pages import FINISHED, STATUS_WORDS, configure, env_vars_as_code, passage_body, run_context
+from .pages import FINISHED, STATUS_WORDS, configure, env_vars_as_code, passage_body, run_context, run_markdown
 from .service import AlreadyFinished, NotReady, ResearchService
 
 __all__ = ["create_app", "env_vars_as_code", "money"]
@@ -150,13 +150,8 @@ def create_app(service: ResearchService) -> FastAPI:
     @app.get("/runs/{run_id}/report.md")
     def export_markdown(run_id: str):
         run = run_or_404(run_id)
-        ended = outcome(run, store.events(run_id))
-        if run.get("report") and run["status"] in ("done", "stopped"):  # a stop during checking still releases the report
-            text = report_markdown(run, store.passages(number_citations(run["report"])), ended)
-        elif ended:
-            findings = store.findings(run_id)
-            text = gathered_markdown(run, findings, store.run_pages(run_id), store.passages(number_findings(findings)), ended["ending"], ended["note"])
-        else:
+        text = run_markdown(store, run)
+        if text is None:
             word = STATUS_WORDS.get(run["status"], run["status"])
             raise HTTPException(409, f"The run is still {word}. Its report can be exported once it is done, or what it gathered once it is stopped.")
         return Response(

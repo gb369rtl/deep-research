@@ -12,8 +12,11 @@
 {% macro type_line(lab) -%}
 <span class="type"><span class="kind-name">{{ lab.name }}</span>: {{ lab.reason }}</span>
 {%- endmacro %}
+{% macro replay_note() -%}
+<p class="replay-note">In the replay this is not live; <a href="{{ replay.quick_start }}">run it yourself</a>.</p>
+{%- endmacro %}
 {% macro stop_control() -%}
-<form class="stop" id="stop" method="post" action="/runs/{{ run.id }}/stop">
+<form class="stop" id="stop" method="post"{% if not replay %} action="{{ root }}runs/{{ run.id }}/stop"{% endif %}>
   <button type="submit" class="quiet"{% if stop_requested %} disabled{% endif %}>{{ "Stopping…" if stop_requested else "Stop the run" }}</button>
   <span class="hint">What has been read so far is kept. A stopped run cannot be resumed.</span>
 </form>
@@ -36,7 +39,7 @@
 {% endif %}
 </div>
 {%- endmacro %}
-<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}">
+<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}" data-base="{{ root }}"{% if replay %} data-replay{% endif %}>
 
 {% if run.status in ("planning", "awaiting_plan") %}
 <main class="single">
@@ -45,6 +48,7 @@
     <p class="status-line" id="status">Planning: choosing how much research the question needs and splitting it into sub-questions.</p>
     {{ stop_control() }}
   {% else %}
+    {% if replay %}{{ replay_note() }}<fieldset class="frozen" disabled>{% endif %}
     <section aria-labelledby="h-plan">
       <h2 id="h-plan">Plan</h2>
       <p class="hint">Each line is one searcher. Change the wording, the order, or the number of lines (up to nine), then start.{% if run.tier %} This was judged a <strong>{{ run.tier }}</strong> question.{% endif %}</p>
@@ -52,7 +56,7 @@
         {% for q in run.plan or [] %}
         <li>
           <span class="num">1.{{ loop.index }}</span>
-          <span class="text" contenteditable="true" role="textbox" aria-label="Sub-question {{ loop.index }}">{{ q }}</span>
+          <span class="text" contenteditable="{{ "false" if replay else "true" }}" role="textbox" aria-label="Sub-question {{ loop.index }}"{% if replay %} aria-readonly="true"{% endif %}>{{ q }}</span>
           <span class="moves">
             <button type="button" data-move="up" aria-label="Move up">↑</button>
             <button type="button" data-move="down" aria-label="Move down">↓</button>
@@ -143,6 +147,7 @@
     </p>
     <p class="form-error" role="alert" id="plan-error" hidden></p>
     {{ stop_control() }}
+    {% if replay %}</fieldset>{{ replay_note() }}{% endif %}
   {% endif %}
 </main>
 
@@ -223,10 +228,11 @@
           {% if settings.mode == "demo" %}<tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>{% endif %}
         </tbody>
       </table>
-      <form method="post" action="/runs" class="again">
+      <form method="post"{% if not replay %} action="{{ root }}runs"{% endif %} class="again">
         <input type="hidden" name="question" value="{{ run.question }}">
-        <button type="submit" class="quiet"{% if not config.ready %} disabled{% endif %}>Ask this question again</button>
+        <button type="submit" class="quiet"{% if not config.ready or replay %} disabled{% endif %}>Ask this question again</button>
       </form>
+      {% if replay %}{{ replay_note() }}{% endif %}
     </section>
   </article>
 
@@ -366,4 +372,5 @@
 {% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/run.js" defer></script>{% endblock %}
+{% block scripts %}{% if replay and replay.passages %}<script type="application/json" id="passages">{{ replay.passages | tojson }}</script>
+{% endif %}<script src="{{ root }}static/run.js" defer></script>{% endblock %}
