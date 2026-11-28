@@ -24,7 +24,7 @@ Question: *How has the US federal minimum wage changed since 1938, and what does
 - **The first check round failed 17% of the cited facts** (23 of 137; run 3: 16 of 91). This is the checker's (Haiku 5.5's) judgement, not audited by a person, and the repair rounds that would have tried to fix them did not run.
 - **Two smaller faults the runs exposed, both fixed:** the receipt said "Search: tavily" for a run that read only listed pages, and "Cost: not known" because Haiku 5.5's cache prices were missing from the price table.
 
-Reproduce run 4 (needs only `ANTHROPIC_API_KEY`; start PostgreSQL first, as in Quick start): `uv run deep-research ask "<the question>" --sources <the six URLs> --prefer official --contested --spend-cap 1.10 --supervisor anthropic:claude-opus-5-5 --searcher anthropic:claude-haiku-5-5 --writer anthropic:claude-opus-5-5 --checker anthropic:claude-haiku-5-5 --yes`. With a cap of about $1.60 the repair rounds would run as well.
+Reproduce run 4 (needs only `ANTHROPIC_API_KEY`; start PostgreSQL first, as in Quick start): `uv run deep-research ask "<the question>" --sources <the six URLs> --prefer official --contested --spend-cap 1.10 --supervisor anthropic:claude-opus-5-5 --searcher anthropic:claude-haiku-5-5 --writer anthropic:claude-opus-5-5 --checker anthropic:claude-haiku-5-5 --yes`. With a cap of $1.60 (run 6, below) one of the two repair rounds ran.
 
 ## A fifth run with real models, which failed (2026-11-28)
 
@@ -37,8 +37,23 @@ The same question, the same six pages and the same models as run 4, with a spend
 - **Time** is from the run's creation to its last stored event (40.8 s); the command took 42 s. **Cost** is the budget gate's ledger for those 42 s: $0.0772, of which 2 Opus 5.5 calls (the supervisor's scope and plan) cost $0.0221 and 34 Haiku 5.5 calls (the searchers) $0.0552.
 - **A second fault:** `ask` let the exception out, so the run stayed "searching" in the database with no cost recorded, where the web app would have marked it failed. Its failure and its cost were added to its record afterwards, from the log and the ledger, and the replay says so.
 - **Both fixed the same day:** a finding that is not an object is now rejected like any finding that cites no passage (and findings sent as one JSON string are read); `ask` records an unexpected failure as a failed run with a sentence, its cost so far and the technical detail. `tests/test_malformed.py` replays the crash through `ask --sources --yes`; it fails on the old code with the same `AttributeError`.
-- **No run with repair rounds yet.** One more run was allowed after the fixes, but the permission system on the server refused to start it, so how many failed facts the repair rounds recover with real models is still not measured. The command is the one under "Reproduce run 4" above with `--spend-cap 1.60`; about $1.69 of the project's allowance at the gate is left.
+- **The run after the fixes** was refused by the permission system in the session that made this one; with Geetam's approval it was then made from another session: run 6, below.
 - The run's record (its findings, the passages they cite, the register and the plan as approved) is in [replay/data/aceb0cbb0b57.json](replay/data/aceb0cbb0b57.json) and replayed at https://gb369rtl.github.io/deep-research/.
+
+## A sixth run with real models (2026-11-28)
+
+The same question, the same six pages, the same models (Opus 5.5 supervisor and writer, Haiku 5.5 searchers and checker) and the same $1.60 cap as run 5, after its fixes, on the Linux server below through the budget gate, with Geetam's approval. Run `ff96bd1f58ee`.
+
+| Run | Spend cap | What happened | Facts checked | Repaired | Removed | Time | Cost |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 6 | $1.60 | Judged complex and contested; 7 sub-questions plus the search for evidence against, and the gap check added 3 follow-ups: 11 searchers. The first check round passed 81 of 101 cited facts and found the other 20 partly supported; the writer rewrote all 20, and the second check passed 11 of them. Stopped at the cap before repair round 2 (the next writer call could have cost up to $0.49, with $1.25 spent) and released the report: 92 facts, all supported, and the 9 unrepaired under Not confirmed. | 101, then 20 again | 11 | 9 | 5.3 min | $1.25 |
+
+- **Cost:** $1.2477 in the budget gate's ledger (180 calls), the same as the run's own meter. The writer took $1.04 of it (two Opus 5.5 calls: the draft $0.70, the repair $0.34), the supervisor $0.10, the searchers $0.07 and the checker $0.04.
+- **The estimate undershot.** Before the search it said about $0.44, up to $0.85 at the full budget; the run spent $1.25 and still stopped before its last repair round. Of the $0.81 gap, $0.69 is the writer: the estimate assumed about 26,000 prompt and 11,000 output tokens of writing for 8 searchers ($0.35), and the draft took 56,478 prompt and 20,851 output tokens, the repair 42,231 and 6,485 ($1.04). The rest is the gap check ($0.08 against $0.02 assumed) and the searchers and checker ($0.11 against $0.05: 11 searchers instead of 8, because the 3 follow-ups count only in the full-budget figure, and 121 checks against 32 assumed). The 147 findings the searchers returned all went to the writer. The estimate's token counts for writing are too low for a question this size.
+- **The first check round failed 20% of the cited facts** (20 of 101, all partly supported), close to run 4's 17% (23 of 137). **One repair round recovered 11 of the 20**, the first measure with real models of what repair does, on one question. These are the checker's (Haiku 5.5's) verdicts, not audited by a person.
+- **The cap held** and the stop during repair released the checked report, as built after run 3. All 51 cited passages come from the six listed pages: 42 from Wikipedia (reference), 9 from the Department of Labor and BLS (official). The report has 7 facts under Evidence against and 4 points under Where sources disagree.
+- **Time:** 5.3 min (317 s) from the run's creation to its stop; the draft took about three of those minutes. Other work shared the machine, so the time is indicative only.
+- The report as Markdown is in [results/ff96bd1f58ee.md](results/ff96bd1f58ee.md), the run's record in [replay/data/ff96bd1f58ee.json](replay/data/ff96bd1f58ee.json), and the run page is replayed at https://gb369rtl.github.io/deep-research/runs/ff96bd1f58ee/.
 
 ## Where things stand (2026-11-20)
 
@@ -132,4 +147,4 @@ Used for the 2026-11-27 and 2026-11-28 blocks:
 
 ## Models
 
-The four real runs of 2026-11-27 and the failed fifth run of 2026-11-28 (blocks above) used Claude Opus 5.5 and Claude Haiku 5.5, named per role there. The defaults for the evaluation are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
+The four real runs of 2026-11-27 and the fifth and sixth of 2026-11-28 (blocks above) used Claude Opus 5.5 and Claude Haiku 5.5, named per role there. The defaults for the evaluation are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
