@@ -1,5 +1,7 @@
 # Deep Research
 
+See it: https://gb369rtl.github.io/deep-research/ (recorded runs, replayed)
+
 A research agent that answers a question with a written report in which every sentence of findings cites a passage that was actually fetched and stored, and a separate check reads each sentence against that passage before the report is released. Anything the check cannot confirm is taken out and listed at the end, not left in. You ask in the browser, edit the plan and choose what it may read (the web, only some sites, or only pages you list) before any searching starts, see what it should cost and cap what it may spend, watch the searchers read, stop the run if you want, and take the finished report away as Markdown with numbered sources or as a PDF. Every source is labelled by type beside its citation, and a contested question gets a section for the evidence against.
 
 <p><img src="docs/report.png" alt="A finished report: contents on the left; the text with numbered citations, each followed by its source type (official, paper, news); an Evidence against section; and the cited passage open in the margin with its source type and the checked words highlighted" width="74%"> <img src="docs/report-phone.png" alt="The same report on a phone, with the passage open as a sheet at the bottom" width="22%"></p>
@@ -80,9 +82,19 @@ export TAVILY_API_KEY=...                 # EXA_API_KEY or BRAVE_API_KEY for the
 uv run deep-research ask "your question"  # one run in the terminal, printing the report as Markdown
 ```
 
-A finished or stopped run can be taken away whole as JSON: `uv run deep-research export RUN_ID --out run.json` writes the question, the plan as proposed and as approved with the estimate shown, the options, every page read with its source type, the text of every cited passage, the findings, the report with each sentence's citations and check verdict, the evidence against, what was not confirmed, every check round's verdicts, the cost per role and the timings. The run page can be rendered again from such a file, with no database.
+A finished or stopped run can be taken away whole as JSON: `uv run deep-research export RUN_ID --out run.json` writes the question, the plan as proposed and as approved with the estimate shown, the options, every page read with its source type, the text of every cited passage, the findings, the report with each sentence's citations and check verdict, the evidence against, what was not confirmed, every check round's verdicts, the cost per role and the timings. The [replay pages](#replay-pages) are rendered from such files, with no database.
 
 A model key is enough to research pages you list: the home page says web search is off, and the plan offers only "Only pages I list". If the model key is missing, the form says which variable to set and will not start a run, and `ask` prints the same sentence and exits. `ask` prints the plan and the cost estimate before it searches; without `--yes` it waits for you to accept or edit the plan.
+
+### Replay pages
+
+https://gb369rtl.github.io/deep-research/ shows recorded runs as static pages, in the app's own templates and stylesheet, with no server, database or key: each page says at the top that it is a recorded run, with its date and models, replayed and not live. The site is built from `replay/data`:
+
+```
+uv run deep-research replay --out _site    # then serve _site with any static file server
+```
+
+`replay/data/replays.json` lists what to show, in order. A run exported with `deep-research export` becomes its run page (the passages the margin opens are carried in the page), its plan as approved with the estimate shown (controls disabled), and its Markdown export; a run whose data is gone can be listed as the Markdown file it exported. The build fails on a broken internal link or an absolute path, and the Pages workflow (`.github/workflows/pages.yml`) rebuilds and publishes the site on every push to `main`. To add a run: export it into `replay/data`, add it to `replays.json`, push. Wikipedia text quoted in the margin is credited to its contributors under CC BY-SA 4.0, with links.
 
 ## Configuration
 
@@ -207,7 +219,7 @@ uv run deep-research eval consistency --n 5 --k 3 [--spend-cap 5]     # each of 
 uv run pytest
 ```
 
-PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does). The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). CI (`.github/workflows/ci.yml`) runs them, then builds the image and checks that it starts in demo mode.
+PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does). The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). CI (`.github/workflows/ci.yml`) runs them, then builds the image and checks that it starts in demo mode.
 
 ## Layout
 
@@ -227,6 +239,7 @@ src/deep_research/
   explain.py   failures as sentences
   export.py    a run as Markdown with numbered sources
   snapshot.py  a run as JSON, and a read-only store over such files
+  replay.py    the replay site: static pages of recorded runs, and its link checker
   pages.py     what the run page shows, from a store (the app's or a snapshot)
   api.py, web/ the API and the pages (Apparatus theme, with a print stylesheet)
   eval/        questions, judge, calibration, audit, ablation, consistency, statistics
@@ -234,6 +247,8 @@ src/deep_research/
   llm/         one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
 Dockerfile, compose.yaml, .env.example   the one-command start
 docs/user-problems.md                    the research behind "The problem"
+replay/data/                             the recorded runs the replay site shows, and replays.json
+.github/workflows/pages.yml              builds the replay site and publishes it to GitHub Pages
 ```
 
 ## Departures from the design
@@ -271,6 +286,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | A searcher is shown a page's passages | Of a long page, the opening passages and the ones that best match its searches (15 at most) | Listed pages are often long articles whose answer is past the first 15 passages. |
 | — | `ask` always pauses at the plan, printing it and the estimate, and goes on at once with `--yes` | The estimate has to be seen before anything is searched. |
 | — | `eval consistency`: repeated runs and their overlap | Runs of one question vary; that is a number to measure, not assume. |
+| — | `export` (a run as JSON) and `replay` (static pages of recorded runs, on GitHub Pages) | The build server goes away; a visitor should see real runs in the product's own pages without a server, a database or a key. |
 
 ## Status
 
