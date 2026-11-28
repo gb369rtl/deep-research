@@ -9,6 +9,7 @@ passages that state it, checked against the passages it was actually shown.
 from __future__ import annotations
 
 import html
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -155,6 +156,27 @@ def types_rule(policy: RunOptions | None) -> str:
     return text
 
 
+def _json(text: str) -> Any:
+    """`text` read as JSON when it is a JSON array or object, else `text` itself."""
+    if text.strip()[:1] in ("[", "{"):
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    return text
+
+
+def _items(value: Any) -> list[Any]:
+    """A tool argument that should be a list: a list as it is, a JSON array sent as a string read, one value as a list of one."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = _json(value)
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value] if str(value).strip() else []
+
+
 class Searcher:
     def __init__(
         self,
@@ -244,11 +266,24 @@ class Searcher:
         tail = f"\n({more} other passages of this page are not shown: they match your sub-question and searches less well.)" if more > 0 else ""
         return f'<page url="{_quote(url)}" title="{_quote(page.title)}"{dates}>\n{body}\n</page>{tail}', False
 
-    def _validate(self, raw: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    def _validate(self, raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Keep findings that cite passages this searcher was shown; reject the rest, saying why.
+
+        A model sometimes sends the findings as one JSON string, or each finding
+        as a plain sentence instead of an object: the first is read as the list it
+        holds; a plain sentence cites nothing, so it is rejected, not a crash.
+        """
         kept, rejected = [], []
-        for f in raw:
+        for f in _items(raw):
+            if isinstance(f, str):
+                f = _json(f)
+            if not isinstance(f, dict):
+                claim = str(f).strip()
+                if claim:
+                    rejected.append({"claim": claim, "passage_ids": [], "reason": "not a claim with passage numbers"})
+                continue
             claim = str(f.get("claim", "")).strip()
-            ids = [int(i) for i in f.get("passage_ids", []) if str(i).lstrip("-").isdigit()]
+            ids = [int(i) for i in _items(f.get("passage_ids")) if str(i).strip().lstrip("-").isdigit()]
             valid = [i for i in dict.fromkeys(ids) if i in self.shown][:MAX_IDS_PER_FINDING]
             if not claim:
                 continue
@@ -294,7 +329,7 @@ class Searcher:
                     continue
                 if call.name == "finish":
                     findings, rejected = self._validate(call.arguments.get("findings", []))
-                    gaps = [str(g) for g in call.arguments.get("gaps", [])]
+                    gaps = [str(g) for g in _items(call.arguments.get("gaps")) if str(g).strip()]
                     finished = True
                     results.append(ToolResult(call.id, call.name, "Received."))
                 elif call.name == "web_search":
