@@ -100,6 +100,18 @@ Not measured yet, added by this work (each needs real model calls):
 | Run-to-run overlap of findings, sources and passages | not measured | `uv run deep-research eval consistency --n 5 --k 3` with model and search keys |
 | Estimate against actual cost per report | not measured | the estimate each run keeps (`options.estimate`) against its recorded `cost_usd`, over the `eval run` questions |
 
+## Checks after the replay work (2026-11-28)
+
+Properties of the build after adding the run export, the replay site and the two fixes the fifth run led to, on the Linux server below. No number of the system itself, and no timing: other work shared the machine.
+
+| What | Result |
+|---|---|
+| Test suite | 109 of 109 passed (`uv run pytest`, Python 3.14.10, PostgreSQL 19 in Docker; the same on GitHub Actions); 91 before this work, 18 added, none of the 91 changed or removed |
+| Export | a demo run exported as JSON renders, from the file alone, byte for byte the page the app serves, and each margin passage equals the API's |
+| Replay site | built from `replay/data` (about 0.3 MB): 11 pages and 3 Markdown files; 0 broken internal links or absolute paths, by the build's own check and by a crawl of the live site at https://gb369rtl.github.io/deep-research/; no console error or failed request on any page at 1440 px or 390 px |
+| One-command start from a fresh clone | `git clone` from GitHub, then `docker compose up --build -d --wait` (PostgreSQL on port 8001): both containers healthy, `GET /healthz` returned `{"status":"ok","database":"ok","mode":"demo","ready":true,...}`, a demo question went from plan to report, and the fonts came from the app itself |
+| Docker image | `deep-research:dev`: 552 MB on disk |
+
 ## Machines
 
 Used for the build and the 2026-11-20 checks:
