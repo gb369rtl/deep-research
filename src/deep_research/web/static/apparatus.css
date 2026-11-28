@@ -212,6 +212,9 @@ fieldset.frozen .outline .text { cursor: default; }
 @media (max-width: 640px) {
   .replay-band, .replay-about { padding-left: 20px; padding-right: 20px; }
   .replay-foot { padding: 20px 20px 40px; }
+  /* A replayed plan cannot be edited, so on a phone its text gets the width the move buttons took. */
+  fieldset.frozen .outline li { grid-template-columns: 2.5rem 1fr; }
+  fieldset.frozen .outline .moves { display: none; }
 }
 
 /* The replay's landing page: the same column, registers and rules as the home page. */
