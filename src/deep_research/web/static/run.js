@@ -4,10 +4,12 @@
   if (!root) return;
   const runId = root.dataset.run;
   const status = root.dataset.status;
+  const base = root.dataset.base || "/";  // the site's top: "/" in the app, a relative path in the replay
+  const replay = "replay" in root.dataset;  // a static replay: nothing here talks to a server
 
   // ---- plan editor -------------------------------------------------------
   const plan = document.getElementById("plan");
-  if (plan) {
+  if (plan && !replay) {
     // The estimate follows the plan's size: one searcher per line, and one more when looking for evidence against.
     const estimate = document.getElementById("estimate");
     const dollars = (v) => (v > 0 && v < 0.01 ? "<$0.01" : `$${v.toFixed(2)}`);
@@ -76,7 +78,7 @@
       };
       e.target.disabled = true;
       error.hidden = true;
-      const res = await fetch(`/api/runs/${runId}/plan`, {
+      const res = await fetch(`${base}api/runs/${runId}/plan`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       if (res.ok) { location.reload(); return; }
@@ -95,13 +97,13 @@
 
   // ---- stopping ------------------------------------------------------------
   const stopForm = document.getElementById("stop");
-  if (stopForm) {
+  if (stopForm && !replay) {
     stopForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const button = stopForm.querySelector("button");
       button.disabled = true;
       button.textContent = "Stopping…";
-      const res = await fetch(`/api/runs/${runId}/stop`, { method: "POST" });
+      const res = await fetch(`${base}api/runs/${runId}/stop`, { method: "POST" });
       const body = await res.json().catch(() => ({}));
       const line = document.getElementById("status");
       if (res.ok && body.status === "stopping" && line) {
@@ -114,10 +116,10 @@
   }
 
   // ---- live progress -----------------------------------------------------
-  if (["planning", "searching", "writing", "checking"].includes(status)) {
+  if (!replay && ["planning", "searching", "writing", "checking"].includes(status)) {
     const body = document.querySelector("#register tbody");
     const line = document.getElementById("status");
-    const source = new EventSource(`/api/runs/${runId}/stream?after=${root.dataset.last || 0}`);
+    const source = new EventSource(`${base}api/runs/${runId}/stream?after=${root.dataset.last || 0}`);
     const add = (cells) => {
       if (!body) return;
       const tr = document.createElement("tr");
@@ -174,11 +176,19 @@
     return frag;
   }
 
+  // The replay carries its passages in the page; the app serves each one.
+  const embedded = document.getElementById("passages");
+  const stored = embedded ? JSON.parse(embedded.textContent) : null;
+  async function passage(pid) {
+    if (stored) return stored[pid] || null;
+    const res = await fetch(`${base}api/passages/${pid}`);
+    return res.ok ? res.json() : null;
+  }
+
   async function show(button) {
     const pid = Number(button.dataset.passage);
-    const res = await fetch(`/api/passages/${pid}`);
-    if (!res.ok) return;
-    const p = await res.json();
+    const p = await passage(pid);
+    if (!p) return;
     document.querySelectorAll(".s.active").forEach((s) => s.classList.remove("active"));
     document.querySelectorAll('.sigla button[aria-pressed="true"]').forEach((b) => b.setAttribute("aria-pressed", "false"));
     button.setAttribute("aria-pressed", "true");
@@ -212,6 +222,21 @@
     const quote = document.createElement("blockquote");
     quote.appendChild(highlight(p.text, start, end));
     box.append(src, meta, type, quote);
+    if (p.licence) {
+      // Quoted text under a licence that asks for credit (Wikipedia's CC BY-SA 4.0).
+      const credit = document.createElement("p");
+      credit.className = "type licence";
+      const who = document.createElement("a");
+      who.href = p.licence.authors_url;
+      who.rel = "noopener noreferrer";
+      who.textContent = p.licence.authors;
+      const terms = document.createElement("a");
+      terms.href = p.licence.url;
+      terms.rel = "license noopener noreferrer";
+      terms.textContent = p.licence.name;
+      credit.append("Text by ", who, ", under ", terms, ".");
+      box.appendChild(credit);
+    }
     if (verdict) {
       const v = document.createElement("p");
       v.className = "verdict" + (verdict === "supported" ? "" : " sent-back");

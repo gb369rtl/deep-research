@@ -67,14 +67,19 @@ PLAN = [
 ]
 
 
+def page_html(path: str) -> str:
+    """One invented page of the corpus, as the demo's web server serves it."""
+    title, published, paras = CORPUS[path]
+    body = "".join(f"<p>{p}</p>" for p in paras) + f"<p><em>{NOTICE}</em></p>"
+    head = HEADS.get(path, "")
+    return f'<!doctype html><html><head><title>{title}</title><meta property="article:published_time" content="{published}">{head}</head><body><article><h1>{title}</h1>{body}</article></body></html>'
+
+
 class _Site:
     def __init__(self) -> None:
         pages = {"/robots.txt": (200, "text/plain", b"User-agent: *\nAllow: /\n")}
-        for path, (title, published, paras) in CORPUS.items():
-            body = "".join(f"<p>{p}</p>" for p in paras) + f"<p><em>{NOTICE}</em></p>"
-            head = HEADS.get(path, "")
-            html = f'<!doctype html><html><head><title>{title}</title><meta property="article:published_time" content="{published}">{head}</head><body><article><h1>{title}</h1>{body}</article></body></html>'
-            pages[path] = (200, "text/html", html.encode())
+        for path in CORPUS:
+            pages[path] = (200, "text/html", page_html(path).encode())
         routes = pages
 
         class Handler(BaseHTTPRequestHandler):

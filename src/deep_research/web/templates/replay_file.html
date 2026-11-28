@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · deep research{% endblock %}
+{% block body %}
+<main class="single">
+  <h1 class="question">{{ question }}</h1>
+  {% if intro %}<p class="hint">{{ intro }}</p>{% endif %}
+  <p class="hint"><a href="{{ md }}" download>The Markdown file</a></p>
+  <pre class="recorded-file">{{ text }}</pre>
+</main>
+{% endblock %}

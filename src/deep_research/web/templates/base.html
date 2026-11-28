@@ -4,14 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}deep research{% endblock %}</title>
-  <link rel="stylesheet" href="/static/apparatus.css">
+  <link rel="stylesheet" href="{{ root }}static/apparatus.css">
 </head>
 <body>
+  {% if replay %}<p class="replay-band" role="note">{{ replay.band }}</p>{% if replay.about %}<p class="replay-about">{{ replay.about }}</p>{% endif %}{% endif %}
   <header class="masthead">
-    <a href="/">deep research</a><span class="tagline">every cited sentence checked against its passage</span>
+    <a href="{{ root }}">deep research</a><span class="tagline">every cited sentence checked against its passage</span>
     {% if config.mode == "demo" %}<span class="mode">Demo: invented corpus, scripted models</span>{% endif %}
   </header>
   {% block body %}{% endblock %}
+  {% if replay %}{% include "_replay_foot.html" %}{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

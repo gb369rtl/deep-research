@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}deep research · recorded runs, replayed{% endblock %}
+{% block body %}
+<main class="single landing">
+  <h1 class="question">A research agent whose every cited sentence is checked against its passage</h1>
+  <p class="lede">You ask a question, edit the plan and choose what it may read (the web, some sites, or only pages you list). Searchers read in parallel and store every page; a writer cites stored passages by number; then a separate checker reads each cited sentence against its passage, and what it cannot confirm is taken out of the report and listed at the end, not left in.</p>
+
+  <h2 id="problem">The problem</h2>
+  <p>People put their names to reports drafted by AI research tools, and the citations are where those tools fail: an audit of deep-research modes found 12.5% to 97.5% of statements unsupported by the sources cited, and 3% to 13% of research agents' citation addresses never existed. Checking each citation by hand takes about as long as the research. <a href="{{ replay.problem }}">The problem, with its sources</a>.</p>
+
+  <h2 id="replays">Recorded runs</h2>
+  <p class="hint">A run page is the app's own page for that run, rendered from its recorded data: choose a numbered mark to read the cited passage in the margin. Nothing here is live.</p>
+  <table class="register replays">
+    <thead><tr><th>Run</th><th>Recorded</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+    {% for e in entries %}
+      <tr>
+        <td class="q"><a href="{{ e.href }}">{{ e.question }}</a>
+          <span class="what">{{ e.line }}</span>
+          <span class="what">{{ e.models | capitalize if not e.real else e.models }}. {{ e.outcome | capitalize }}.</span>
+          {% if e.also %}<span class="also">{% for label, href in e.also %}<a href="{{ href }}">{{ label | capitalize }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}
+        </td>
+        <td class="num">{{ e.date }}{% if not e.real %}<br><span class="meta">stand-in</span>{% endif %}</td>
+        <td class="num">{{ e.cost }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 id="numbers">Measured so far</h2>
+  <ul>
+    {% for h in headline %}<li>{{ h }}</li>{% endfor %}
+  </ul>
+  <p>Every number, with its date, models and machine, is in <a href="{{ replay.results }}">RESULTS.md</a>; the support rate over a question set is not measured yet.</p>
+
+  <h2 id="run-it">Run it yourself</h2>
+  <p>With Docker, and no keys: the demo starts with an invented corpus and scripted models, and says so on every page.</p>
+  <pre class="code"><code>git clone {{ replay.repo }}
+cd deep-research
+docker compose up --build</code></pre>
+  <p>Then open <code>http://127.0.0.1:8000/</code>. With a model key it researches for real; <a href="{{ replay.quick_start }}">Quick start</a> has the details. <a href="{{ replay.repo }}">The repository</a>.</p>
+</main>
+{% endblock %}

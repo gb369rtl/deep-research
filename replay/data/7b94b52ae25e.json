@@ -1,0 +1,896 @@
+{
+ "format": "deep-research run",
+ "version": 1,
+ "exported_at": "2026-11-28T05:25:44.961684+00:00",
+ "run": {
+  "id": "7b94b52ae25e",
+  "question": "Has the new marina harmed the lake's nesting birds?",
+  "tier": "simple",
+  "plan": [
+   "What do the spring nesting surveys show about the trend?",
+   "Has the new marina affected nesting nearby?",
+   "What do winter counts show?"
+  ],
+  "settings": {
+   "mode": "demo",
+   "ready": true,
+   "models": {
+    "writer": "scripted:demo-writer",
+    "checker": "scripted:demo-checker",
+    "searcher": "scripted:demo-searcher",
+    "supervisor": "scripted:demo-supervisor"
+   },
+   "search": "local",
+   "problems": [],
+   "web_search": true
+  },
+  "status": "done",
+  "report": {
+   "plan": [
+    "What do the spring nesting surveys show about the trend?",
+    "Has the new marina affected nesting nearby?",
+    "What do winter counts show?"
+   ],
+   "tier": "simple",
+   "check": {
+    "rounds": 2,
+    "removed": 1,
+    "released": {
+     "facts": 3,
+     "partial": 0,
+     "supported": 3,
+     "unsupported": 0,
+     "support_rate_strict": 1.0,
+     "support_rate_lenient": 1.0
+    },
+    "first_round": {
+     "facts": 4,
+     "partial": 0,
+     "supported": 3,
+     "unsupported": 1,
+     "support_rate_strict": 0.75,
+     "support_rate_lenient": 0.75
+    }
+   },
+   "title": "How the lake's nesting population is changing",
+   "copies": [
+    {
+     "url": "http://127.0.0.1:36467/survey-2025",
+     "why": "the other copies name it as the original (rel=canonical)",
+     "copies": [
+      {
+       "url": "http://127.0.0.1:36467/gazette/survey-republished",
+       "title": "Northern lake survey, 2025 results (republished)",
+       "page_id": 33
+      }
+     ],
+     "page_id": 29
+    }
+   ],
+   "question": "Has the new marina harmed the lake's nesting birds?",
+   "restated": "Has the new marina harmed the lake's nesting birds?",
+   "contested": true,
+   "not_found": [
+    "Counts from before 2015."
+   ],
+   "searchers": [
+    {
+     "wave": 1,
+     "pages": 2,
+     "against": false,
+     "findings": 2,
+     "finished": true,
+     "searcher": "searcher-1.1",
+     "sub_question": "What do the spring nesting surveys show about the trend?",
+     "searches_used": 1
+    },
+    {
+     "wave": 1,
+     "pages": 1,
+     "against": false,
+     "findings": 1,
+     "finished": true,
+     "searcher": "searcher-1.2",
+     "sub_question": "Has the new marina affected nesting nearby?",
+     "searches_used": 1
+    },
+    {
+     "wave": 1,
+     "pages": 1,
+     "against": false,
+     "findings": 1,
+     "finished": true,
+     "searcher": "searcher-1.3",
+     "sub_question": "What do winter counts show?",
+     "searches_used": 1
+    },
+    {
+     "wave": 1,
+     "pages": 1,
+     "against": true,
+     "findings": 1,
+     "finished": true,
+     "searcher": "searcher-1.4",
+     "sub_question": "Do any counts stay close to their long-term average, against the idea of a decline?",
+     "searches_used": 1
+    }
+   ],
+   "sentences": [
+    {
+     "kind": "framing",
+     "part": "body",
+     "text": "Three kinds of source bear on the question.",
+     "claim": "Three kinds of source bear on the question.",
+     "order": 0,
+     "section": "What the counts show",
+     "passage_ids": []
+    },
+    {
+     "kind": "fact",
+     "part": "body",
+     "text": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+     "check": {
+      "quote": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015",
+      "round": 0,
+      "reason": "The passage states this.",
+      "verdict": "supported",
+      "quote_end": 162,
+      "quote_found": true,
+      "quote_start": 35,
+      "quote_passage": 242
+     },
+     "claim": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+     "order": 1,
+     "section": "What the counts show",
+     "passage_ids": [
+      242
+     ]
+    },
+    {
+     "kind": "fact",
+     "part": "body",
+     "text": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+     "check": {
+      "quote": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty",
+      "round": 0,
+      "reason": "The passage states this.",
+      "verdict": "supported",
+      "quote_end": 154,
+      "quote_found": true,
+      "quote_start": 32,
+      "quote_passage": 244
+     },
+     "claim": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+     "order": 2,
+     "section": "Near the marina",
+     "passage_ids": [
+      244
+     ]
+    },
+    {
+     "kind": "fact",
+     "part": "against",
+     "text": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+     "check": {
+      "quote": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000",
+      "round": 0,
+      "reason": "The passage states this.",
+      "verdict": "supported",
+      "quote_end": 139,
+      "quote_found": true,
+      "quote_start": 40,
+      "quote_passage": 243
+     },
+     "claim": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+     "order": 4,
+     "section": "Evidence against",
+     "passage_ids": [
+      243
+     ]
+    }
+   ],
+   "against_gaps": [],
+   "contested_by": "supervisor",
+   "disagreements": [],
+   "against_question": "Do any counts stay close to their long-term average, against the idea of a decline?",
+   "could_not_confirm": [
+    {
+     "why": "the writer dropped it after the check",
+     "text": "The marina has been closed since 2025.",
+     "claim": "The marina has been closed since 2025.",
+     "reason": "No passage says this.",
+     "verdict": "unsupported",
+     "passage_ids": [
+      242
+     ]
+    }
+   ],
+   "dropped_without_citation": []
+  },
+  "usage": {
+   "writer": {
+    "cost_usd": 0.0,
+    "input_tokens": 1412,
+    "output_tokens": 370,
+    "cache_read_tokens": 0
+   },
+   "checker": {
+    "cost_usd": 0.0,
+    "input_tokens": 1142,
+    "output_tokens": 160,
+    "cache_read_tokens": 0
+   },
+   "searcher": {
+    "cost_usd": 0.0,
+    "input_tokens": 10216,
+    "output_tokens": 13,
+    "cache_read_tokens": 0
+   },
+   "supervisor": {
+    "cost_usd": 0.0,
+    "input_tokens": 627,
+    "output_tokens": 101,
+    "cache_read_tokens": 0
+   }
+  },
+  "cost_usd": 0.0,
+  "error": null,
+  "started_at": "2026-11-28T05:25:31.898256+00:00",
+  "finished_at": "2026-11-28T05:25:43.421805+00:00",
+  "options": {
+   "deny": [],
+   "mode": "web",
+   "urls": [],
+   "allow": [],
+   "avoid": [
+    "forum"
+   ],
+   "judged": true,
+   "prefer": [
+    "official"
+   ],
+   "against": "Do any counts stay close to their long-term average, against the idea of a decline?",
+   "estimate": [
+    0.0,
+    0.0
+   ],
+   "contested": true,
+   "spend_cap_usd": 1.0
+  }
+ },
+ "sources": [
+  {
+   "n": 1,
+   "passage_id": 242,
+   "url": "http://127.0.0.1:36467/survey-2025",
+   "title": "Northern lake survey, 2025 results",
+   "type": "official",
+   "type_name": "official or primary",
+   "type_rule": "the page names a GovernmentOrganization as its publisher or subject"
+  },
+  {
+   "n": 2,
+   "passage_id": 244,
+   "url": "http://127.0.0.1:36467/marina-study",
+   "title": "Disturbance near the new marina",
+   "type": "research",
+   "type_name": "research paper",
+   "type_rule": "the page carries scholarly citation tags (citation_*)"
+  },
+  {
+   "n": 3,
+   "passage_id": 243,
+   "url": "http://127.0.0.1:36467/winter-count",
+   "title": "Winter count of the northern population",
+   "type": "news",
+   "type_name": "news",
+   "type_rule": "the page declares itself a NewsArticle"
+  }
+ ],
+ "pages": [
+  {
+   "id": 29,
+   "url": "http://127.0.0.1:36467/survey-2025",
+   "final_url": "http://127.0.0.1:36467/survey-2025",
+   "title": "Northern lake survey, 2025 results",
+   "status": "ok",
+   "fetched_at": "2026-11-28T05:25:42.438782+00:00",
+   "published_date": "2025-04-02",
+   "modified_date": null,
+   "source_type": "official",
+   "source_reason": "the page names a GovernmentOrganization as its publisher or subject",
+   "searcher": "searcher-1.1",
+   "query": ""
+  },
+  {
+   "id": 30,
+   "url": "http://127.0.0.1:36467/winter-count",
+   "final_url": "http://127.0.0.1:36467/winter-count",
+   "title": "Winter count of the northern population",
+   "status": "ok",
+   "fetched_at": "2026-11-28T05:25:42.602747+00:00",
+   "published_date": "2026-01-20",
+   "modified_date": null,
+   "source_type": "news",
+   "source_reason": "the page declares itself a NewsArticle",
+   "searcher": "searcher-1.3",
+   "query": ""
+  },
+  {
+   "id": 32,
+   "url": "http://127.0.0.1:36467/marina-study",
+   "final_url": "http://127.0.0.1:36467/marina-study",
+   "title": "Disturbance near the new marina",
+   "status": "ok",
+   "fetched_at": "2026-11-28T05:25:43.003099+00:00",
+   "published_date": "2024-09-18",
+   "modified_date": null,
+   "source_type": "research",
+   "source_reason": "the page carries scholarly citation tags (citation_*)",
+   "searcher": "searcher-1.2",
+   "query": ""
+  },
+  {
+   "id": 33,
+   "url": "http://127.0.0.1:36467/gazette/survey-republished",
+   "final_url": "http://127.0.0.1:36467/gazette/survey-republished",
+   "title": "Northern lake survey, 2025 results (republished)",
+   "status": "ok",
+   "fetched_at": "2026-11-28T05:25:43.204111+00:00",
+   "published_date": "2025-04-09",
+   "modified_date": null,
+   "source_type": "news",
+   "source_reason": "the page declares itself a NewsArticle",
+   "searcher": "searcher-1.1",
+   "query": ""
+  }
+ ],
+ "passages": [
+  {
+   "id": 242,
+   "page_id": 29,
+   "ord": 0,
+   "start_char": 0,
+   "end_char": 434,
+   "text": "Northern lake survey, 2025 results\nThe northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.\nIn spring 2025 the survey recorded 1,240 nesting pairs, up from 1,117 pairs in spring 2023, a rise of eleven percent.\nEight of the twelve sites gained pairs; the two sites nearest the new marina lost pairs in both years.\nThis page is invented for the deep-research demo.",
+   "url": "http://127.0.0.1:36467/survey-2025",
+   "final_url": "http://127.0.0.1:36467/survey-2025",
+   "title": "Northern lake survey, 2025 results",
+   "fetched_at": "2026-11-28T05:25:42.438782+00:00",
+   "published_date": "2025-04-02",
+   "modified_date": null,
+   "source_type": "official",
+   "source_reason": "the page names a GovernmentOrganization as its publisher or subject",
+   "canonical_url": null
+  },
+  {
+   "id": 243,
+   "page_id": 30,
+   "ord": 0,
+   "start_char": 0,
+   "end_char": 286,
+   "text": "Winter count of the northern population\nThe January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.\nWinter counts vary more than spring counts because birds move between lakes during cold spells.\nThis page is invented for the deep-research demo.",
+   "url": "http://127.0.0.1:36467/winter-count",
+   "final_url": "http://127.0.0.1:36467/winter-count",
+   "title": "Winter count of the northern population",
+   "fetched_at": "2026-11-28T05:25:42.602747+00:00",
+   "published_date": "2026-01-20",
+   "modified_date": null,
+   "source_type": "news",
+   "source_reason": "the page declares itself a NewsArticle",
+   "canonical_url": null
+  },
+  {
+   "id": 244,
+   "page_id": 32,
+   "ord": 0,
+   "start_char": 0,
+   "end_char": 344,
+   "text": "Disturbance near the new marina\nA study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.\nNesting attempts at the two closest sites fell by a third between 2022 and 2024, while sites more than one kilometre away were unaffected.\nThis page is invented for the deep-research demo.",
+   "url": "http://127.0.0.1:36467/marina-study",
+   "final_url": "http://127.0.0.1:36467/marina-study",
+   "title": "Disturbance near the new marina",
+   "fetched_at": "2026-11-28T05:25:43.003099+00:00",
+   "published_date": "2024-09-18",
+   "modified_date": null,
+   "source_type": "research",
+   "source_reason": "the page carries scholarly citation tags (citation_*)",
+   "canonical_url": null
+  },
+  {
+   "id": 245,
+   "page_id": 33,
+   "ord": 0,
+   "start_char": 0,
+   "end_char": 534,
+   "text": "Northern lake survey, 2025 results (republished)\nThe northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.\nIn spring 2025 the survey recorded 1,240 nesting pairs, up from 1,117 pairs in spring 2023, a rise of eleven percent.\nEight of the twelve sites gained pairs; the two sites nearest the new marina lost pairs in both years.\nRepublished by the Lakeside Gazette, an invented paper, with the survey's permission.\nThis page is invented for the deep-research demo.",
+   "url": "http://127.0.0.1:36467/gazette/survey-republished",
+   "final_url": "http://127.0.0.1:36467/gazette/survey-republished",
+   "title": "Northern lake survey, 2025 results (republished)",
+   "fetched_at": "2026-11-28T05:25:43.204111+00:00",
+   "published_date": "2025-04-09",
+   "modified_date": null,
+   "source_type": "news",
+   "source_reason": "the page declares itself a NewsArticle",
+   "canonical_url": "http://127.0.0.1:36467/survey-2025"
+  }
+ ],
+ "findings": [
+  {
+   "id": 100,
+   "run_id": "7b94b52ae25e",
+   "sub_question": "What do winter counts show?",
+   "claim": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+   "passage_ids": [
+    243
+   ],
+   "searcher": "searcher-1.3"
+  },
+  {
+   "id": 101,
+   "run_id": "7b94b52ae25e",
+   "sub_question": "Do any counts stay close to their long-term average, against the idea of a decline?",
+   "claim": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+   "passage_ids": [
+    243
+   ],
+   "searcher": "searcher-1.4"
+  },
+  {
+   "id": 102,
+   "run_id": "7b94b52ae25e",
+   "sub_question": "Has the new marina affected nesting nearby?",
+   "claim": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+   "passage_ids": [
+    244
+   ],
+   "searcher": "searcher-1.2"
+  },
+  {
+   "id": 103,
+   "run_id": "7b94b52ae25e",
+   "sub_question": "What do the spring nesting surveys show about the trend?",
+   "claim": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+   "passage_ids": [
+    242
+   ],
+   "searcher": "searcher-1.1"
+  },
+  {
+   "id": 104,
+   "run_id": "7b94b52ae25e",
+   "sub_question": "What do the spring nesting surveys show about the trend?",
+   "claim": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+   "passage_ids": [
+    245
+   ],
+   "searcher": "searcher-1.1"
+  }
+ ],
+ "claims": [
+  {
+   "id": 4,
+   "run_id": "7b94b52ae25e",
+   "section": "Evidence against",
+   "ord": 4,
+   "round": 0,
+   "sentence": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+   "claim": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000.",
+   "passage_ids": [
+    243
+   ],
+   "verdict": "supported",
+   "quote": "The January 2026 winter count found 3,050 birds on the lake, close to the ten-year average of 3,000",
+   "reason": "The passage states this.",
+   "judge": "checker"
+  },
+  {
+   "id": 2,
+   "run_id": "7b94b52ae25e",
+   "section": "Near the marina",
+   "ord": 2,
+   "round": 0,
+   "sentence": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+   "claim": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty.",
+   "passage_ids": [
+    244
+   ],
+   "verdict": "supported",
+   "quote": "A study of the marina shoreline found that boat traffic during May reduced nesting attempts within 300 metres of the jetty",
+   "reason": "The passage states this.",
+   "judge": "checker"
+  },
+  {
+   "id": 3,
+   "run_id": "7b94b52ae25e",
+   "section": "Near the marina",
+   "ord": 3,
+   "round": 0,
+   "sentence": "The marina has been closed since 2025.",
+   "claim": "The marina has been closed since 2025.",
+   "passage_ids": [
+    242
+   ],
+   "verdict": "unsupported",
+   "quote": "",
+   "reason": "No passage says this.",
+   "judge": "checker"
+  },
+  {
+   "id": 1,
+   "run_id": "7b94b52ae25e",
+   "section": "What the counts show",
+   "ord": 1,
+   "round": 0,
+   "sentence": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+   "claim": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015.",
+   "passage_ids": [
+    242
+   ],
+   "verdict": "supported",
+   "quote": "The northern lake survey counts nesting pairs at the same twelve shoreline sites every spring, using the same method since 2015",
+   "reason": "The passage states this.",
+   "judge": "checker"
+  }
+ ],
+ "events": [
+  {
+   "seq": 80,
+   "run_id": "7b94b52ae25e",
+   "kind": "scope",
+   "data": {
+    "tier": "simple",
+    "restated": "Has the new marina harmed the lake's nesting birds?",
+    "contested": true
+   },
+   "at": "2026-11-28T05:25:31.937433+00:00"
+  },
+  {
+   "seq": 81,
+   "run_id": "7b94b52ae25e",
+   "kind": "plan",
+   "data": {
+    "plan": [
+     "What do the spring nesting surveys show about the trend?",
+     "Has the new marina affected nesting nearby?",
+     "What do winter counts show?"
+    ]
+   },
+   "at": "2026-11-28T05:25:31.953444+00:00"
+  },
+  {
+   "seq": 82,
+   "run_id": "7b94b52ae25e",
+   "kind": "awaiting_plan",
+   "data": {
+    "plan": [
+     "What do the spring nesting surveys show about the trend?",
+     "Has the new marina affected nesting nearby?",
+     "What do winter counts show?"
+    ]
+   },
+   "at": "2026-11-28T05:25:31.977289+00:00"
+  },
+  {
+   "seq": 83,
+   "run_id": "7b94b52ae25e",
+   "kind": "approved",
+   "data": {
+    "plan": [
+     "What do the spring nesting surveys show about the trend?",
+     "Has the new marina affected nesting nearby?",
+     "What do winter counts show?"
+    ],
+    "estimate": {
+     "basis": "The scripted stand-in models cost nothing.",
+     "stand_in": true,
+     "fixed_usd": 0.0,
+     "spent_usd": 0.0,
+     "follow_ups": 3,
+     "is_estimate": true,
+     "typical_usd": 0.0,
+     "fixed_full_usd": 0.0,
+     "full_budget_usd": 0.0,
+     "per_question_usd": 0.0,
+     "per_question_full_usd": 0.0
+    },
+    "proposed": [
+     "What do the spring nesting surveys show about the trend?",
+     "Has the new marina affected nesting nearby?",
+     "What do winter counts show?"
+    ]
+   },
+   "at": "2026-11-28T05:25:42.290000+00:00"
+  },
+  {
+   "seq": 84,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_start",
+   "data": {
+    "searcher": "searcher-1.1",
+    "sub_question": "What do the spring nesting surveys show about the trend?"
+   },
+   "at": "2026-11-28T05:25:42.375214+00:00"
+  },
+  {
+   "seq": 85,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_start",
+   "data": {
+    "searcher": "searcher-1.4",
+    "sub_question": "Do any counts stay close to their long-term average, against the idea of a decline?"
+   },
+   "at": "2026-11-28T05:25:42.375849+00:00"
+  },
+  {
+   "seq": 86,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_start",
+   "data": {
+    "searcher": "searcher-1.3",
+    "sub_question": "What do winter counts show?"
+   },
+   "at": "2026-11-28T05:25:42.376249+00:00"
+  },
+  {
+   "seq": 87,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_start",
+   "data": {
+    "searcher": "searcher-1.2",
+    "sub_question": "Has the new marina affected nesting nearby?"
+   },
+   "at": "2026-11-28T05:25:42.376364+00:00"
+  },
+  {
+   "seq": 88,
+   "run_id": "7b94b52ae25e",
+   "kind": "search",
+   "data": {
+    "query": "What do the spring nesting surveys show about the trend?",
+    "removed": 1,
+    "results": 4,
+    "searcher": "searcher-1.1"
+   },
+   "at": "2026-11-28T05:25:42.386899+00:00"
+  },
+  {
+   "seq": 89,
+   "run_id": "7b94b52ae25e",
+   "kind": "search",
+   "data": {
+    "query": "Do any counts stay close to their long-term average, against the idea of a decline?",
+    "removed": 1,
+    "results": 4,
+    "searcher": "searcher-1.4"
+   },
+   "at": "2026-11-28T05:25:42.386971+00:00"
+  },
+  {
+   "seq": 90,
+   "run_id": "7b94b52ae25e",
+   "kind": "search",
+   "data": {
+    "query": "What do winter counts show?",
+    "results": 3,
+    "searcher": "searcher-1.3"
+   },
+   "at": "2026-11-28T05:25:42.387925+00:00"
+  },
+  {
+   "seq": 91,
+   "run_id": "7b94b52ae25e",
+   "kind": "search",
+   "data": {
+    "query": "Has the new marina affected nesting nearby?",
+    "removed": 1,
+    "results": 4,
+    "searcher": "searcher-1.2"
+   },
+   "at": "2026-11-28T05:25:42.388912+00:00"
+  },
+  {
+   "seq": 92,
+   "run_id": "7b94b52ae25e",
+   "kind": "fetch",
+   "data": {
+    "url": "http://127.0.0.1:36467/survey-2025",
+    "status": "ok",
+    "passages": 1,
+    "searcher": "searcher-1.1"
+   },
+   "at": "2026-11-28T05:25:42.449985+00:00"
+  },
+  {
+   "seq": 93,
+   "run_id": "7b94b52ae25e",
+   "kind": "fetch",
+   "data": {
+    "url": "http://127.0.0.1:36467/winter-count",
+    "status": "ok",
+    "passages": 1,
+    "searcher": "searcher-1.3"
+   },
+   "at": "2026-11-28T05:25:42.614291+00:00"
+  },
+  {
+   "seq": 94,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_done",
+   "data": {
+    "findings": 1,
+    "finished": true,
+    "rejected": 0,
+    "searcher": "searcher-1.3",
+    "sub_question": "What do winter counts show?"
+   },
+   "at": "2026-11-28T05:25:42.638885+00:00"
+  },
+  {
+   "seq": 95,
+   "run_id": "7b94b52ae25e",
+   "kind": "fetch",
+   "data": {
+    "url": "http://127.0.0.1:36467/winter-count",
+    "status": "ok",
+    "passages": 1,
+    "searcher": "searcher-1.4"
+   },
+   "at": "2026-11-28T05:25:42.814916+00:00"
+  },
+  {
+   "seq": 96,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_done",
+   "data": {
+    "findings": 1,
+    "finished": true,
+    "rejected": 0,
+    "searcher": "searcher-1.4",
+    "sub_question": "Do any counts stay close to their long-term average, against the idea of a decline?"
+   },
+   "at": "2026-11-28T05:25:42.842612+00:00"
+  },
+  {
+   "seq": 97,
+   "run_id": "7b94b52ae25e",
+   "kind": "fetch",
+   "data": {
+    "url": "http://127.0.0.1:36467/marina-study",
+    "status": "ok",
+    "passages": 1,
+    "searcher": "searcher-1.2"
+   },
+   "at": "2026-11-28T05:25:43.016914+00:00"
+  },
+  {
+   "seq": 98,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_done",
+   "data": {
+    "findings": 1,
+    "finished": true,
+    "rejected": 0,
+    "searcher": "searcher-1.2",
+    "sub_question": "Has the new marina affected nesting nearby?"
+   },
+   "at": "2026-11-28T05:25:43.043638+00:00"
+  },
+  {
+   "seq": 99,
+   "run_id": "7b94b52ae25e",
+   "kind": "fetch",
+   "data": {
+    "url": "http://127.0.0.1:36467/gazette/survey-republished",
+    "status": "ok",
+    "passages": 1,
+    "searcher": "searcher-1.1"
+   },
+   "at": "2026-11-28T05:25:43.217330+00:00"
+  },
+  {
+   "seq": 100,
+   "run_id": "7b94b52ae25e",
+   "kind": "searcher_done",
+   "data": {
+    "findings": 2,
+    "finished": true,
+    "rejected": 0,
+    "searcher": "searcher-1.1",
+    "sub_question": "What do the spring nesting surveys show about the trend?"
+   },
+   "at": "2026-11-28T05:25:43.245659+00:00"
+  },
+  {
+   "seq": 101,
+   "run_id": "7b94b52ae25e",
+   "kind": "gap_check",
+   "data": {
+    "follow_ups": []
+   },
+   "at": "2026-11-28T05:25:43.254423+00:00"
+  },
+  {
+   "seq": 102,
+   "run_id": "7b94b52ae25e",
+   "kind": "copies",
+   "data": {
+    "copies": 1,
+    "originals": 1
+   },
+   "at": "2026-11-28T05:25:43.322187+00:00"
+  },
+  {
+   "seq": 103,
+   "run_id": "7b94b52ae25e",
+   "kind": "draft",
+   "data": {
+    "facts": 4,
+    "dropped": 0
+   },
+   "at": "2026-11-28T05:25:43.342590+00:00"
+  },
+  {
+   "seq": 104,
+   "run_id": "7b94b52ae25e",
+   "kind": "check",
+   "data": {
+    "round": 0,
+    "failed": 1,
+    "checked": 4
+   },
+   "at": "2026-11-28T05:25:43.411387+00:00"
+  },
+  {
+   "seq": 105,
+   "run_id": "7b94b52ae25e",
+   "kind": "done",
+   "data": {
+    "cost_usd": 0.0
+   },
+   "at": "2026-11-28T05:25:43.433884+00:00"
+  }
+ ],
+ "timings": {
+  "total_s": 11.5,
+  "steps": [
+   {
+    "event": "scope",
+    "after_s": 0.0
+   },
+   {
+    "event": "plan",
+    "after_s": 0.1
+   },
+   {
+    "event": "awaiting_plan",
+    "after_s": 0.1
+   },
+   {
+    "event": "approved",
+    "after_s": 10.4
+   },
+   {
+    "event": "gap_check",
+    "after_s": 11.4
+   },
+   {
+    "event": "copies",
+    "after_s": 11.4
+   },
+   {
+    "event": "draft",
+    "after_s": 11.4
+   },
+   {
+    "event": "check",
+    "round": 0,
+    "after_s": 11.5
+   },
+   {
+    "event": "done",
+    "after_s": 11.5
+   }
+  ]
+ }
+}

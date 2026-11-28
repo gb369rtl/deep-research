@@ -1,0 +1,38 @@
+{
+  "about": "What the replay shows, in order: deep-research replay renders each file listed here. Runs exported with `deep-research export` (.json) become their run page, plan and Markdown; a run whose data is gone (.md) is shown as the file it exported. Real-model recordings come first.",
+  "replays": [
+    {
+      "file": "0e21836253df.md",
+      "id": "0e21836253df",
+      "date": "2026-11-27",
+      "models": {
+        "supervisor": "anthropic:claude-opus-5-5",
+        "searcher": "anthropic:claude-haiku-5-5",
+        "writer": "anthropic:claude-opus-5-5",
+        "checker": "anthropic:claude-haiku-5-5"
+      },
+      "question": "How has the US federal minimum wage changed since 1938, and what does the evidence say about its effect on employment?",
+      "title": "The US Federal Minimum Wage, 1938 to the Present",
+      "line": "The checked report from the same six pages: 114 of 137 cited facts passed the check and were released, and the 23 that failed are listed under Not confirmed. Shown as the Markdown file it exported.",
+      "outcome": "stopped at its $1.10 cap after the first check round: 114 facts released, 23 not confirmed",
+      "cost": "$0.94",
+      "note": "The run's database is gone, so this is the Markdown file it exported, unchanged: the report with numbered sources, but no margin. Two lines of its receipt were wrong and have since been fixed: “Search: tavily” (it read only the six listed pages) and “Cost: not known” (it cost $0.94)."
+    },
+    {
+      "file": "aceb0cbb0b57.json",
+      "line": "Real searchers on six public pages: four Wikipedia articles, the Department of Labor's history of the minimum wage and a Bureau of Labor Statistics report. The run failed 41 seconds in, on a bug since fixed, so it shows the searchers' findings, unchecked, each opening the passage it cites.",
+      "note": "This run failed 41 seconds in: one of its seven searchers sent its findings as plain sentences, and a bug turned that into a crash (fixed the same day: such a finding is now rejected). The other six searchers' 99 findings are below, not checked. The command did not then record failures, so the failure line and the cost (from the budget gate's ledger) were added to the run's record afterwards."
+    },
+    {
+      "file": "7b94b52ae25e.json",
+      "line": "The whole flow on the demo's invented corpus: the plan, the searchers, a planted false sentence removed by the check, evidence against, a republished copy cited as its original, and the source labels.",
+      "note": "A stand-in example: the corpus is invented and the models are scripted, so it shows how a run works; it is not research. The invented pages were served on the recording machine; their addresses here open copies on this site."
+    }
+  ],
+  "headline": [
+    "Run 4 (2026-11-27, Claude Opus 5.5 and Haiku 5.5, six listed public pages): the first check round passed 114 of 137 cited facts (83%); the released report held only those 114 and listed the other 23 under Not confirmed.",
+    "All 59 citations in that report point to the six listed pages, and the source labels, set by rules rather than a model, came out as intended: the Wikipedia articles as reference, the Department of Labor and BLS pages as official.",
+    "Four runs of that question each stopped before passing their spend cap ($0.11 to $2.01 spent), and said which call they refused. The estimate before the search was low: about $0.43 for run 4, which spent $0.94.",
+    "On 2026-11-28 a fifth run failed after 41 seconds ($0.08) when a searcher sent its findings as plain sentences; the bug is fixed, with a test that replays the crash."
+  ]
+}
