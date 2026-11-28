@@ -2,6 +2,11 @@
   "about": "What the replay shows, in order: deep-research replay renders each file listed here. Runs exported with `deep-research export` (.json) become their run page, plan and Markdown; a run whose data is gone (.md) is shown as the file it exported. Real-model recordings come first.",
   "replays": [
     {
+      "file": "ff96bd1f58ee.json",
+      "line": "The checked report from six public pages: four Wikipedia articles, the Department of Labor's history of the minimum wage and a Bureau of Labor Statistics report. 81 of 101 cited facts passed the first check, one repair round fixed 11 of the other 20, and the 9 it did not reach are listed under Not confirmed.",
+      "note": "This run stopped at its $1.60 spend cap after repair round 1 and its check, before round 2: the next writer call could have cost up to $0.49 with $1.25 spent. The report below holds the 92 facts that passed their check; the 9 that still failed are under Not confirmed, as not repaired."
+    },
+    {
       "file": "0e21836253df.md",
       "id": "0e21836253df",
       "date": "2026-11-27",
@@ -30,9 +35,10 @@
     }
   ],
   "headline": [
-    "Run 4 (2026-11-27, Claude Opus 5.5 and Haiku 5.5, six listed public pages): the first check round passed 114 of 137 cited facts (83%); the released report held only those 114 and listed the other 23 under Not confirmed.",
-    "All 59 citations in that report point to the six listed pages, and the source labels, set by rules rather than a model, came out as intended: the Wikipedia articles as reference, the Department of Labor and BLS pages as official.",
-    "Four runs of that question each stopped before passing their spend cap ($0.11 to $2.01 spent), and said which call they refused. The estimate before the search was low: about $0.43 for run 4, which spent $0.94.",
+    "Run 6 (2026-11-28, Claude Opus 5.5 and Haiku 5.5, six listed public pages): the first check round passed 81 of 101 cited facts (80%) and found the other 20 partly supported; one repair round fixed 11 of them; the report was released with 92 facts, all supported, and the 9 unrepaired listed under Not confirmed.",
+    "Run 4 (2026-11-27, same pages and models): the first check round passed 114 of 137 cited facts (83%); stopped at its cap before repair, the released report held only those 114.",
+    "Every citation in both reports points to one of the six listed pages, and the source labels, set by rules rather than a model, came out as intended: the Wikipedia articles as reference, the Department of Labor and BLS pages as official.",
+    "Every run with a spend cap stopped before passing it ($0.11 to $2.01 spent over five runs) and said which call it refused. The estimate before the search was low: about $0.44 (up to $0.85) for run 6, which spent $1.25, most of it ($1.04) on the writer.",
     "On 2026-11-28 a fifth run failed after 41 seconds ($0.08) when a searcher sent its findings as plain sentences; the bug is fixed, with a test that replays the crash."
   ]
 }
