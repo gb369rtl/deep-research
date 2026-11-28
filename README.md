@@ -290,7 +290,6 @@ The design was reviewed against the state of the field in November 2026 before t
 
 - In the demo under Docker, a source's own address points at the corpus server inside the container, so following it from your browser fails; the stored passage in the margin, which is what the report cites, works. The same goes for the demo addresses the plan editor offers.
 - One server per database: a server marks every unfinished run in its database stopped when it starts.
-- The fonts load from Google Fonts; without that connection the pages fall back to Georgia and the system sans.
 - Source labels are heuristics: a list of known sites, domain suffixes, a few path patterns and what a page declares about itself. Many pages come out "unknown", a government press release counts as official, and any page on a university domain counts as research.
 - Pages you list are fetched by the server, including addresses on its own network. There is no login, so do not expose it.
 - The spend cap errs on the safe side: it reserves each call's whole output allowance, so a run near its cap stops earlier than it strictly had to, and searchers near the cap wait for each other. It counts model calls only; the search provider bills separately. Until the server has finished runs with the same models, the estimate rests on assumed token counts.

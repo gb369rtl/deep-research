@@ -96,3 +96,14 @@ def test_gathered_findings_cite_numbered_sources():
 
 def test_page_and_model_text_cannot_inject_markup():
     assert esc("a <script>x</script> | `b` [c](d)") == "a \\<script\\>x\\</script\\> \\| \\`b\\` \\[c\\](d)"
+
+
+def test_the_fonts_are_served_by_the_app_itself(store, corpus):  # noqa: F811
+    http = TestClient(create_app(ResearchService(scripted_deps(store, corpus[1]))))
+    page = http.get("/").text
+    assert "fonts.googleapis.com" not in page and "fonts.gstatic.com" not in page
+    css = http.get("/static/apparatus.css").text
+    for name in re.findall(r'url\("(fonts/[a-z-]+\.woff2)"\)', css):
+        font = http.get(f"/static/{name}")
+        assert font.status_code == 200 and font.content[:4] == b"wOF2"
+    assert css.count("@font-face") == 4 and http.get("/static/fonts/Literata-OFL.txt").status_code == 200
