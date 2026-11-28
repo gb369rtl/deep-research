@@ -28,7 +28,7 @@ Reproduce run 4 (needs only `ANTHROPIC_API_KEY`; start PostgreSQL first, as in Q
 
 ## Where things stand (2026-11-20)
 
-The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate.
+The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate. (This was the state on 2026-11-20. The first real-model runs, of one question, are in the block above; the rates in this table still need the evaluation.)
 
 | Number (from DESIGN.md "How it is measured", as revised) | Value | Why it is not measured yet |
 |---|---|---|
@@ -70,7 +70,7 @@ Properties of the build after adding chosen sources, source labels, the evidence
 
 | What | Result |
 |---|---|
-| Test suite | 84 of 84 passed (`uv run pytest`, Python 3.14.10, PostgreSQL 19 in Docker); 48 before this work, 36 added, none of the 48 changed or removed |
+| Test suite | 84 of 84 passed (`uv run pytest`, Python 3.14.10, PostgreSQL 19 in Docker); 48 before this work, 36 added, none of the 48 changed or removed. 91 after the fixes the real runs led to later the same day |
 | Docker image | `deep-research:dev` rebuilt from the same base and uv: 551 MB on disk |
 | One-command start | `docker compose up --build` with no keys: both containers healthy; `GET /healthz` returned `{"status":"ok","database":"ok","mode":"demo","ready":true,"web_search":true,...}` |
 | A model key and no search key | in the container with a placeholder `ANTHROPIC_API_KEY` and no search key: `/healthz` reported `"ready": true, "web_search": false` and named `TAVILY_API_KEY`; the home page said the server reads only pages you list, with the form enabled. No run was started with the placeholder key |
@@ -106,4 +106,4 @@ Used for both 2026-11-27 blocks:
 
 ## Models
 
-None yet. The defaults for the measured runs are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.
+The four real runs of 2026-11-27 (block above) used Claude Opus 5.5 and Claude Haiku 5.5, named per role there. The defaults for the evaluation are Claude Opus 5.5 for the supervisor, searchers and writer, and Claude Haiku 5.5 for the checker; the judge will be a model from another provider, named here when it runs.

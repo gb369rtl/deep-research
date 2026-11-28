@@ -280,7 +280,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | 6 | The API and the report page | done |
 | 7 | The question set and the score | machinery done; the measured run needs API keys, and 20 questions of the owner's own |
 | — | The product around it: history, plan editing, live progress, stop, export, honest configuration, Docker, CI | done; see [RESULTS.md](RESULTS.md) for what was checked |
-| — | Against users' problems: chosen sources, source labels, evidence against, estimate and spend cap, syndicated copies, a consistency measure | done and tested with stand-in models; nothing measured with a real model yet |
+| — | Against users' problems: chosen sources, source labels, evidence against, estimate and spend cap, syndicated copies, a consistency measure | done and tested with stand-in models; chosen sources, labels, evidence against and the spend cap then ran with real models ([RESULTS](RESULTS.md#first-runs-with-real-models-2026-11-27)) |
 
 ## Known limits
 
