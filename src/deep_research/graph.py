@@ -356,7 +356,16 @@ def start(
     return run_id, result
 
 
-def resume(graph, deps: Deps, run_id: str, plan: list[str] | None = None, options: RunOptions | None = None) -> dict[str, Any]:
-    """Continue after the plan review with the user's edited plan (or the proposed one when `plan` is None) and options."""
+def resume(
+    graph, deps: Deps, run_id: str, plan: list[str] | None = None, options: RunOptions | None = None, estimate: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Continue after the plan review with the user's edited plan (or the proposed one when `plan` is None) and options.
+
+    The run keeps a record of what was approved: the proposed plan, the plan as
+    approved, and the cost estimate shown with it (`Estimate.to_dict`), so the
+    plan can be shown later as it was when the search started.
+    """
+    proposed = (deps.store.run(run_id) or {}).get("plan")
+    deps.store.event(run_id, "approved", {"proposed": proposed, "plan": plan or proposed, "estimate": estimate})
     value: Any = {"plan": plan, "options": options.to_dict()} if options is not None else plan
     return graph.invoke(Command(resume=value), _config(run_id, deps))

@@ -80,6 +80,8 @@ export TAVILY_API_KEY=...                 # EXA_API_KEY or BRAVE_API_KEY for the
 uv run deep-research ask "your question"  # one run in the terminal, printing the report as Markdown
 ```
 
+A finished or stopped run can be taken away whole as JSON: `uv run deep-research export RUN_ID --out run.json` writes the question, the plan as proposed and as approved with the estimate shown, the options, every page read with its source type, the text of every cited passage, the findings, the report with each sentence's citations and check verdict, the evidence against, what was not confirmed, every check round's verdicts, the cost per role and the timings. The run page can be rendered again from such a file, with no database.
+
 A model key is enough to research pages you list: the home page says web search is off, and the plan offers only "Only pages I list". If the model key is missing, the form says which variable to set and will not start a run, and `ask` prints the same sentence and exits. `ask` prints the plan and the cost estimate before it searches; without `--yes` it waits for you to accept or edit the plan.
 
 ## Configuration
@@ -224,6 +226,8 @@ src/deep_research/
   config.py    what the server researches with, and what to set when a key is missing
   explain.py   failures as sentences
   export.py    a run as Markdown with numbered sources
+  snapshot.py  a run as JSON, and a read-only store over such files
+  pages.py     what the run page shows, from a store (the app's or a snapshot)
   api.py, web/ the API and the pages (Apparatus theme, with a print stylesheet)
   eval/        questions, judge, calibration, audit, ablation, consistency, statistics
   demo.py      the offline demo

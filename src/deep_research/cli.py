@@ -4,6 +4,7 @@
     deep-research demo                                     the web app on an invented corpus; no keys
     deep-research ask "question" [--yes] [--sources URL ...] one run in the terminal; prints the report
     deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
+    deep-research export RUN_ID [--out run.json]           a finished or stopped run as JSON, for the replay
     deep-research eval consistency --k 3 --n 5             run each question k times; how much do the runs agree?
 
 Settings come from the environment: DEEP_RESEARCH_DSN (PostgreSQL), DEEP_RESEARCH_SEARCH
@@ -146,7 +147,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
             answer = "" if args.yes else input("Press Enter to accept, or type sub-questions separated by ' | ': ").strip()
             if est is not None:
                 options = replace(options, estimate=(round(est.typical(n), 4), round(est.full(n), 4)))
-            resume(graph, deps, run_id, [q.strip() for q in answer.split("|")] if answer else None, options)
+            plan = [q.strip() for q in answer.split("|")] if answer else None
+            resume(graph, deps, run_id, plan, options, est.to_dict(n) if est else None)  # the estimate as printed above
     except RunProblem as exc:
         deps.store.update_run(run_id, status="failed", error=str(exc))
         print(exc, file=sys.stderr)
@@ -251,6 +253,38 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    import psycopg
+
+    from .pages import FINISHED, STATUS_WORDS
+    from .service import dsn_from_env
+    from .snapshot import export_run, write
+    from .store import Store
+
+    try:
+        store = Store(dsn_from_env())
+    except psycopg.OperationalError as exc:
+        return _database_down(exc)
+    run = store.run(args.run_id)
+    if run is None:
+        print(f"There is no run {args.run_id} in this database.", file=sys.stderr)
+        return 2
+    if run["status"] not in FINISHED:
+        print(f"Run {args.run_id} is still {STATUS_WORDS.get(run['status'], run['status'])}; export it once it is done, stopped or failed.", file=sys.stderr)
+        return 2
+    data = export_run(store, args.run_id)
+    if args.out == "-":
+        import json
+
+        print(json.dumps(data, ensure_ascii=False, indent=1))
+        return 0
+    size = write(data, Path(args.out))
+    print(f"Run {args.run_id} ({run['status']}): {len(data['passages'])} passages, {len(data['pages'])} pages, {len(data['events'])} events -> {args.out} ({size / 1024:.0f} KB)", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="deep-research", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -304,6 +338,10 @@ def main(argv: list[str] | None = None) -> int:
     ingest = sub.add_parser("ingest", help="fetch and store pages")
     ingest.add_argument("urls", nargs="+")
     ingest.set_defaults(func=cmd_ingest)
+    export = sub.add_parser("export", help="write a finished or stopped run as JSON, with what its page and margin need")
+    export.add_argument("run_id")
+    export.add_argument("--out", default="-", help="the file to write (default: standard output)")
+    export.set_defaults(func=cmd_export)
     args = parser.parse_args(argv)
     return args.func(args)
 

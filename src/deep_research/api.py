@@ -7,41 +7,28 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from markupsafe import Markup, escape
 from pydantic import BaseModel
 
-from . import __version__, labels
+from . import __version__
 from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
-from .config import ROLE_LABELS
-from .copies import same_address
 from .costs import estimate, unpriced
-from .export import filename, gathered_markdown, money, number_citations, number_findings, outcome, released_words, report_markdown, unconfirmed_why
-from .options import MAX_URLS, OptionsError, RunOptions, parse_options
+from .export import filename, gathered_markdown, money, number_citations, number_findings, outcome, report_markdown
+from .options import OptionsError, RunOptions, parse_options
+from .pages import FINISHED, STATUS_WORDS, configure, env_vars_as_code, passage_body, run_context
 from .service import AlreadyFinished, NotReady, ResearchService
 
+__all__ = ["create_app", "env_vars_as_code", "money"]
+
 HERE = Path(__file__).resolve().parent
-FINISHED = {"done", "failed", "stopped"}
 HISTORY = 200  # runs listed on the home page
-STATUS_WORDS = {
-    "planning": "planning",
-    "awaiting_plan": "waiting for your plan",
-    "searching": "searching",
-    "writing": "writing",
-    "checking": "checking",
-    "done": "done",
-    "failed": "failed",
-    "stopped": "stopped",
-}
 
 
 class SourcesBody(BaseModel):
@@ -63,40 +50,11 @@ class PlanBody(BaseModel):
     spend_cap_usd: float | None = None  # stop before any model call that could take the run past this
 
 
-def _sections(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
-    """The report's own sections; what argues against the main finding has its own place (`_against`)."""
-    out: dict[str, list[dict[str, Any]]] = {}
-    for i, s in enumerate(report.get("sentences", [])):
-        if s.get("part") != "against":
-            out.setdefault(s["section"], []).append({**s, "index": i})
-    return list(out.items())
-
-
-def _against(report: dict[str, Any]) -> list[dict[str, Any]]:
-    return [{**s, "index": i} for i, s in enumerate(report.get("sentences", [])) if s.get("part") == "against"]
-
-
-
-
-_ENV_VAR = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
-
-
-def env_vars_as_code(text: str) -> Markup:
-    """Set the names of environment variables in a sentence as code, so they can be copied exactly."""
-    return Markup(_ENV_VAR.sub(lambda m: f"<code>{m.group(0)}</code>", str(escape(text))))
-
-
 def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
-    templates.env.globals.update(
-        config=service.config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS,
-        kinds=labels.KINDS, kind_names=labels.NAMES, kind_examples=labels.EXAMPLES,
-    )
-    templates.env.filters["money"] = money
-    templates.env.globals.update(released_words=released_words, unconfirmed_why=unconfirmed_why)
-    templates.env.filters["env_vars"] = env_vars_as_code
+    configure(templates.env, service.config)
     store = service.deps.store
 
     def models_of(run: dict[str, Any]) -> dict[str, str]:
@@ -148,66 +106,8 @@ def create_app(service: ResearchService) -> FastAPI:
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: str):
         run = run_or_404(run_id)
-        report = run.get("report") or {}
-        numbers = number_citations(report)
-        passages = store.passages(numbers) if numbers else {}
-        sources = []
-        copies = {c["page_id"]: c for c in report.get("copies", [])}
-        for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
-            p = passages.get(pid)
-            if p:
-                canonical = p.get("canonical_url")
-                sources.append({
-                    "n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc,
-                    "fetched": p["fetched_at"], "published": p["published_date"], "label": labels.of(p), "page_id": p["page_id"],
-                    "copies": copies.get(p["page_id"]),
-                    # A page that names another address as its original, when that original was not read.
-                    "names_original": canonical if canonical and not (same_address(canonical, p["url"]) or same_address(canonical, p["final_url"])) and not copies.get(p["page_id"]) else None,
-                })
-        # One label per source page, counted once however many of its passages are cited.
-        source_mix = labels.mix(list({s["page_id"]: s["label"] for s in sources}.values()))
-        tier = TIERS.get(run.get("tier") or "", None)
-        events = store.events(run_id)
-        options = RunOptions.from_dict(run.get("options"))
-        context = {
-            "run": run, "report": report, "sections": _sections(report), "against": _against(report), "numbers": numbers, "sources": sources,
-            "kind_of": {pid: labels.of(p) for pid, p in passages.items()}, "source_mix": source_mix,
-            "register": [e for e in events if e["kind"] in ("fetch", "search")],
-            "failure": next((e["data"] for e in reversed(events) if e["kind"] == "failed"), {}),
-            "stopped": next((e["data"] for e in reversed(events) if e["kind"] == "stopped"), {}),
-            "stop_requested": any(e["kind"] == "stop_requested" for e in events),
-            "settings": run.get("settings") or {}, "options": options, "max_urls": MAX_URLS,
-            "pages_budget": tier.budget.pages if tier else None, "finished": run["status"] in FINISHED,
-            # How a run that did not finish ended, and whether it shows its report (checked as far as it got) or only the findings.
-            "outcome": outcome(run, events),
-        }
-        if run["status"] in ("failed", "stopped") and not report:
-            context.update(_gathered(run_id))
-        elif report:
-            context["pages_unread"] = [p for p in store.run_pages(run_id) if p["status"] != "ok"]
-        elif run["status"] == "awaiting_plan":
-            est = estimate_for(run)
-            missing = unpriced(models_of(run))
-            context |= {
-                "estimate": est, "n_planned": len(run.get("plan") or []) + (1 if options.is_contested else 0),
-                "no_estimate": f"prices.json has no price for {', '.join(missing)}." if missing else "the models for this server are not named.",
-            }
-        return templates.TemplateResponse(request, "run.html", context)
-
-    def _gathered(run_id: str) -> dict[str, Any]:
-        """What a run that did not finish had stored: its findings (unchecked) and the pages it read."""
-        findings = store.findings(run_id)
-        by_question: dict[str, list[dict[str, Any]]] = {}
-        for f in findings:
-            by_question.setdefault(f["sub_question"], []).append(f)
-        numbers = number_findings(findings)
-        pages = store.run_pages(run_id)
-        return {
-            "findings": list(by_question.items()), "numbers": numbers,
-            "kind_of": {pid: labels.of(p) for pid, p in store.passages(numbers).items()},
-            "pages_read": [{**p, "domain": urlsplit(p["url"]).netloc, "label": labels.of(p)} for p in pages if p["status"] == "ok"],
-            "pages_unread": [p for p in pages if p["status"] != "ok"],
-        }
+        plan = {"estimate": estimate_for(run), "unpriced": unpriced(models_of(run))} if run["status"] == "awaiting_plan" and not run.get("report") else {}
+        return templates.TemplateResponse(request, "run.html", run_context(store, run, **plan))
 
     @app.get("/api/runs/{run_id}")
     def run_json(run_id: str):
@@ -241,10 +141,10 @@ def create_app(service: ResearchService) -> FastAPI:
         except OptionsError as exc:
             raise HTTPException(400, str(exc)) from None
         est = estimate_for(run)
+        n = len(plan) + (1 if options.is_contested else 0)
         if est is not None:  # kept with the run, so the report can show what was expected
-            n = len(plan) + (1 if options.is_contested else 0)
             options = replace(options, estimate=(round(est.typical(n), 4), round(est.full(n), 4)))
-        service.approve(run_id, plan, options)
+        service.approve(run_id, plan, options, est.to_dict(n) if est else None)
         return {"status": "searching", "plan": plan}
 
     @app.get("/runs/{run_id}/report.md")
@@ -286,14 +186,7 @@ def create_app(service: ResearchService) -> FastAPI:
         rows = store.passages([passage_id])
         if passage_id not in rows:
             raise HTTPException(404, "no such passage")
-        p = rows[passage_id]
-        kind = labels.of(p)
-        return {
-            "id": passage_id, "text": p["text"], "url": p["url"], "title": p["title"], "domain": urlsplit(p["url"]).netloc,
-            "source_type": kind.kind, "source_type_name": kind.name, "source_reason": kind.reason,
-            "fetched_at": p["fetched_at"].isoformat() if p["fetched_at"] else None,
-            "published": p["published_date"], "modified": p["modified_date"],
-        }
+        return passage_body(passage_id, rows[passage_id])
 
     @app.get("/api/runs/{run_id}/stream")
     async def stream(run_id: str, after: int = 0):

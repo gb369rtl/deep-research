@@ -223,6 +223,14 @@ class Estimate:
             "basis": self.basis, "stand_in": self.stand_in, "is_estimate": True,
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Estimate:
+        """An estimate as recorded with `to_dict`, to show again as it was shown."""
+        return cls(
+            data["spent_usd"], data["per_question_usd"], data["per_question_full_usd"], data["fixed_usd"], data["fixed_full_usd"],
+            data["follow_ups"], data["basis"], bool(data.get("stand_in")),
+        )
+
 
 def estimate(models: dict[str, str], budget: Any, *, spent: float = 0.0, history: Sequence[tuple[float, int]] = (), follow_ups: int = 3) -> Estimate | None:
     """The cost of a plan, before searching. `budget` is the tier's SearchBudget; `history` holds (cost, searchers) of finished runs with these models.

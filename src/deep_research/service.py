@@ -138,11 +138,11 @@ class ResearchService:
         self._background(run_id, work)
         return run_id
 
-    def approve(self, run_id: str, plan: list[str], options: RunOptions | None = None) -> None:
-        """Start the search with the person's plan and their choice of sources (checked by the caller)."""
+    def approve(self, run_id: str, plan: list[str], options: RunOptions | None = None, estimate: dict[str, Any] | None = None) -> None:
+        """Start the search with the person's plan and their choice of sources (checked by the caller), and the estimate they saw."""
         with self._lock:
             self.deps.store.update_run(run_id, status="searching")
-            self._background(run_id, lambda: resume(self.graph, self.deps, run_id, plan, options or RunOptions()))
+            self._background(run_id, lambda: resume(self.graph, self.deps, run_id, plan, options or RunOptions(), estimate))
 
     def stop(self, run_id: str) -> str:
         """Ask a run to stop. Returns "stopping" while steps under way finish, or "stopped" at once when none are."""
