@@ -10,10 +10,14 @@
   {% if replay %}<p class="replay-band" role="note">{{ replay.band }}</p>{% if replay.about %}<p class="replay-about">{{ replay.about }}</p>{% endif %}{% endif %}
   <header class="masthead">
     <a href="{{ root }}">deep research</a><span class="tagline">every cited sentence checked against its passage</span>
-    {% if config.mode == "demo" %}<span class="mode">Demo: invented corpus, scripted models</span>{% endif %}
+    {% if hosted and config.mode == "demo" %}<span class="mode">Stand-in: scripted models on an invented sample, not a real model</span>
+    {%- elif hosted %}<span class="mode">Live{% if hosted.model_name %}: {{ hosted.model_name }} on your key{% endif %}</span>
+    {%- elif config.mode == "demo" %}<span class="mode">Demo: invented corpus, scripted models</span>{% endif %}
   </header>
   {% block body %}{% endblock %}
   {% if replay %}{% include "_replay_foot.html" %}{% endif %}
+  {% if hosted %}{% include "_hosted_foot.html" %}{% endif %}
   {% block scripts %}{% endblock %}
+  {% if hosted %}<script src="{{ root }}static/hosted.js" defer></script>{% endif %}
 </body>
 </html>

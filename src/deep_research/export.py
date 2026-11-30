@@ -290,6 +290,10 @@ def ending(run: dict[str, Any], events: list[dict[str, Any]]) -> str:
     when = f", {run['finished_at']:%Y-%m-%d %H:%M} UTC" if run.get("finished_at") else ""
     if stop.get("by") == "restart":
         return f"Stopped: the server restarted while this run was {stage}{when}."
+    if stop.get("by") == "time":
+        minutes = round((stop.get("limit_s") or 0) / 60)
+        limit = f"{minutes}-minute " if minutes else ""
+        return f"Stopped at the hosted version's {limit}limit for one run{' while ' + stage if stage else ''}{when}."
     if stop.get("by") == "cap":
         return (
             f"Stopped at the spend cap{' while ' + stage if stage else ''}{when}: the next {stop.get('role', 'model')} call could have cost "

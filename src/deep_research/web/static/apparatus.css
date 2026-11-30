@@ -55,7 +55,7 @@ code { font: 400 13px/20px ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 /* What the server researches with: a colophon under the form. */
 .colophon { margin-top: 40px; border-top: 1px solid var(--hair); }
 .colophon h2.label { font-family: var(--sans); margin: 16px 0 8px; }
-.colophon .register th { width: 8rem; font-weight: 500; border-bottom-color: var(--hair); }
+.colophon .register th { width: 8rem; font-weight: 500; border-bottom-color: var(--hair); vertical-align: top; padding-top: 5px; }
 .colophon .meta { color: var(--ink-2); }
 @media (max-width: 640px) {
   .colophon .register th, .colophon .register td { display: block; width: auto; height: auto; }
@@ -260,3 +260,37 @@ fieldset.frozen .outline .text { cursor: default; }
   .ending { font-size: 10pt; }
   a, .linkish { color: inherit; text-decoration: none; }
 }
+
+/* The hosted version: the key, the model, the two ways to start, the spend, and what happens to the visitor's data. */
+.notice { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); padding: 10px 0; margin: 0 0 24px; font-weight: 500; max-width: 64ch; }
+.hosted .lede { margin-bottom: 32px; }
+.ask fieldset { border: 0; padding: 0; margin: 24px 0 0; min-width: 0; }
+.ask fieldset legend { padding: 0; margin: 0 0 8px; }
+.ask .key-row { display: flex; gap: 8px; align-items: stretch; }
+.ask input[type="password"], .key-again input[type="password"] {
+  flex: 1; min-width: 0; width: 100%; font: 400 15px/22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: var(--ink);
+  background: var(--page); border: 1px solid var(--rule); border-radius: 2px; padding: 8px 10px;
+}
+.ask .key-row button { white-space: nowrap; }
+.ask .key-box .hint { margin: 8px 0 0; }
+.key-result { margin: 6px 0 0; font-weight: 500; max-width: 64ch; }
+.key-result:empty { margin: 0; }
+.ask .models .hint { margin: 8px 0 0; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 28px 0 8px; }
+.ask-actions + .hint { margin-top: 4px; }
+.spend { font: 400 15px/24px var(--sans); margin: 8px 0; font-variant-numeric: tabular-nums; }
+.spend strong { font-weight: 600; }
+.spend .meta { color: var(--ink-2); }
+.key-again[hidden] { display: none; }
+.export + .keep, .keep { margin: 10px 0 0; font-size: 13px; line-height: 20px; }
+.hosted-foot { margin: 0; padding: 20px 32px 40px; border-top: 1px solid var(--hair); font: 400 13px/20px var(--sans); color: var(--ink-2); }
+.hosted-foot p { margin: 0 0 12px; max-width: 90ch; }
+.hosted-foot a { color: var(--ink-2); }
+.hosted-foot .end-session { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.hosted-foot .end-session button { font-size: 13px; padding: 6px 12px; }
+@media (max-width: 640px) {
+  .ask .key-row { flex-direction: column; }
+  .ask-actions button { flex: 1 1 100%; }
+  .hosted-foot { padding: 20px 20px 40px; }
+}
+@media print { .hosted-foot, .keep, .spend { display: none !important; } }

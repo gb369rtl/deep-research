@@ -72,10 +72,76 @@ def _run_server(make_service, host: str, port: int, banner: str) -> int:
     return 0
 
 
+# Variables the hosted version removes from its own environment at start: visitors bring their own key,
+# and no key, profile or endpoint of the server's may be picked up by a client by accident.
+SERVER_CREDENTIALS = (
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR",
+    "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY",
+)
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def drop_server_credentials(environ) -> list[str]:
+    """Remove the server's own keys and endpoints from `environ`; returns the names removed (never the values)."""
+    return [v for v in SERVER_CREDENTIALS if environ.pop(v, None) is not None]
+
+
+def anthropic_url(environ) -> str | None:
+    """Where visitors' keys are sent: api.anthropic.com, or a loopback test endpoint; None for anything else."""
+    from urllib.parse import urlsplit
+
+    from .hosted.limits import ANTHROPIC_API
+
+    url = environ.get("DEEP_RESEARCH_ANTHROPIC_URL", "").strip() or ANTHROPIC_API
+    return url if url == ANTHROPIC_API or urlsplit(url).hostname in LOOPBACK else None
+
+
+def public_mode() -> bool:
+    import os
+
+    return os.environ.get("PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
+
+
+def cmd_serve_public(host: str, port: int) -> int:
+    """The hosted version: visitors' own keys or the stand-in, sessions in memory, redacted logs, one port."""
+    import logging
+    import os
+    import threading
+
+    import uvicorn
+
+    from .hosted.app import create_public_app
+    from .hosted.keys import install_log_redaction
+    from .hosted.limits import ANTHROPIC_API
+    from .hosted.sessions import Hosted
+
+    dropped = drop_server_credentials(os.environ)
+    url = anthropic_url(os.environ)
+    if url is None:
+        print("DEEP_RESEARCH_ANTHROPIC_URL may only name this machine (a test stub or the budget gate); visitors' keys go to api.anthropic.com and nowhere else.", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    install_log_redaction()
+    threading.excepthook = lambda a: logging.getLogger("deep_research").error("thread %s failed", a.thread.name if a.thread else "?", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+    if dropped:
+        logging.getLogger("deep_research").warning("public mode: ignoring %s from the environment; visitors bring their own key", ", ".join(dropped))
+    if url != ANTHROPIC_API:
+        logging.getLogger("deep_research").warning("public mode: model calls go to %s (a local test endpoint), not api.anthropic.com", url)
+    app = create_public_app(Hosted(anthropic_url=url))
+    print(f"deep-research, hosted version (PUBLIC_MODE=1), on http://{host}:{port}/", flush=True)
+    uvicorn.run(
+        app, host=host, port=port, proxy_headers=True, forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "*"),
+        access_log=False, log_config=None, server_header=False, timeout_graceful_shutdown=10,
+    )
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .config import any_key_set, live_config
     from .service import ResearchService, deps_from_env, dsn_from_env
 
+    if public_mode():
+        return cmd_serve_public(args.host, args.port)
     if args.demo_without_keys and not any_key_set():
         from .demo import demo_service
 

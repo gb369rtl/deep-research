@@ -104,78 +104,74 @@ CONTESTED_WORDS = ("harm", "hurt", "damag", "declin", "disappear", "affect", "fa
 AGAINST = "Do any counts stay close to their long-term average, against the idea of a decline?"
 
 
-def _supervisor() -> ScriptedLLM:
-    def turn(req):
-        if req.system == sup.SCOPE_SYSTEM:
-            question = req.messages[0].text
-            contested = any(w in question.lower() for w in CONTESTED_WORDS)
-            return Turn(text=json.dumps({"restated": question, "tier": "simple", "clarifying_question": "", "contested": contested, "against": AGAINST}))
-        if req.system.startswith("You split a research question"):
-            return Turn(text=json.dumps({"sub_questions": PLAN}))
-        return Turn(text=json.dumps({"sub_questions": []}))
-
-    return ScriptedLLM(turn, model="demo-supervisor")
+def supervisor_turn(req):
+    if req.system == sup.SCOPE_SYSTEM:
+        question = req.messages[0].text
+        contested = any(w in question.lower() for w in CONTESTED_WORDS)
+        return Turn(text=json.dumps({"restated": question, "tier": "simple", "clarifying_question": "", "contested": contested, "against": AGAINST}))
+    if req.system.startswith("You split a research question"):
+        return Turn(text=json.dumps({"sub_questions": PLAN}))
+    return Turn(text=json.dumps({"sub_questions": []}))
 
 
-def _searcher() -> ScriptedLLM:
-    def turn(req):
-        results = [m for m in req.messages if isinstance(m, ToolResultsMessage)]
-        sub_q = req.messages[0].text.split("Your sub-question:", 1)[1].strip()
-        if not results:
-            return Turn(tool_calls=[("web_search", {"query": sub_q})])
-        search = results[0].results[0].content
-        hits = re.findall(r'url="([^"]+)" type="\w+"[^>]*>\n<title>(.*?)</title>', search)
-        if not hits:
-            return Turn(tool_calls=[("finish", {"findings": [], "gaps": [sub_q]})])
-        # Open the first result, and the second too when its title starts like the first's (the same story elsewhere).
-        to_open = [hits[0][0]] + [u for u, t in hits[1:2] if t.startswith(hits[0][1])]
-        if len(results) - 1 < len(to_open):
-            return Turn(tool_calls=[("fetch_page", {"url": to_open[len(results) - 1]})])
-        findings = []
-        for opened in results[1:]:
-            for pid, text in re.findall(r'<passage id="(\d+)">\n(.+?)\n</passage>', opened.results[0].content, re.S)[:1]:
-                # The passage starts with the page title on its own line; take the first real sentence.
-                body = next((line for line in text.splitlines() if line.count(" ") > 6), text)
-                findings.append({"claim": body.split(". ")[0].strip().rstrip(".") + ".", "passage_ids": [int(pid)]})
-        return Turn(tool_calls=[("finish", {"findings": findings, "gaps": []})])
-
-    return ScriptedLLM(turn, model="demo-searcher")
+def searcher_turn(req):
+    results = [m for m in req.messages if isinstance(m, ToolResultsMessage)]
+    sub_q = req.messages[0].text.split("Your sub-question:", 1)[1].strip()
+    if not results:
+        return Turn(tool_calls=[("web_search", {"query": sub_q})])
+    search = results[0].results[0].content
+    hits = re.findall(r'url="([^"]+)" type="\w+"[^>]*>\n<title>(.*?)</title>', search)
+    if not hits:
+        return Turn(tool_calls=[("finish", {"findings": [], "gaps": [sub_q]})])
+    # Open the first result, and the second too when its title starts like the first's (the same story elsewhere).
+    to_open = [hits[0][0]] + [u for u, t in hits[1:2] if t.startswith(hits[0][1])]
+    if len(results) - 1 < len(to_open):
+        return Turn(tool_calls=[("fetch_page", {"url": to_open[len(results) - 1]})])
+    findings = []
+    for opened in results[1:]:
+        for pid, text in re.findall(r'<passage id="(\d+)">\n(.+?)\n</passage>', opened.results[0].content, re.S)[:1]:
+            # The passage starts with the page title on its own line; take the first real sentence.
+            body = next((line for line in text.splitlines() if line.count(" ") > 6), text)
+            findings.append({"claim": body.split(". ")[0].strip().rstrip(".") + ".", "passage_ids": [int(pid)]})
+    return Turn(tool_calls=[("finish", {"findings": findings, "gaps": []})])
 
 
-def _writer() -> ScriptedLLM:
-    def turn(req):
-        text = req.messages[0].text
-        if req.system.startswith("Some sentences of a research report failed"):
-            repairs = [{"index": int(i), "action": "drop", "text": "", "claim": "", "passage_ids": []} for i in re.findall(r"^(\d+)\. ", text, re.M)]
-            return Turn(text=json.dumps({"repairs": repairs}))
-        main, _, opposing = text.partition("Findings from the search for evidence against:")
-        opposing = opposing.split("\n\nThe passages:", 1)[0]
-        pattern = r"^- (.+) \(passages ([\d, ]+)\)$"
-        facts = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, main, re.M)]
-        against = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, opposing, re.M)]
-        planted = {"text": "The marina has been closed since 2025.", "kind": "fact", "claim": "The marina has been closed since 2025.", "passage_ids": facts[0]["passage_ids"] if facts else []}
-        # What is cited as evidence against is not repeated among the findings.
-        opposed = {pid for f in against for pid in f["passage_ids"]}
-        facts = [f for f in facts if not set(f["passage_ids"]) & opposed]
-        marina = [f for f in facts if "marina" in f["text"].lower()]
-        counts = [f for f in facts if f not in marina]
-        sections = [
-            {"heading": "What the counts show", "sentences": [{"text": "Three kinds of source bear on the question.", "kind": "framing", "claim": "", "passage_ids": []}, *counts]},
-            {"heading": "Near the marina", "sentences": [*marina, planted]},
-        ]
-        return Turn(text=json.dumps({"title": "How the lake's nesting population is changing", "sections": sections, "disagreements": [], "not_found": ["Counts from before 2015."], "against": against}))
-
-    return ScriptedLLM(turn, model="demo-writer")
+def writer_turn(req):
+    text = req.messages[0].text
+    if req.system.startswith("Some sentences of a research report failed"):
+        repairs = [{"index": int(i), "action": "drop", "text": "", "claim": "", "passage_ids": []} for i in re.findall(r"^(\d+)\. ", text, re.M)]
+        return Turn(text=json.dumps({"repairs": repairs}))
+    main, _, opposing = text.partition("Findings from the search for evidence against:")
+    opposing = opposing.split("\n\nThe passages:", 1)[0]
+    pattern = r"^- (.+) \(passages ([\d, ]+)\)$"
+    facts = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, main, re.M)]
+    against = [{"text": c, "kind": "fact", "claim": c, "passage_ids": [int(p) for p in ids.split(",")]} for c, ids in re.findall(pattern, opposing, re.M)]
+    planted = {"text": "The marina has been closed since 2025.", "kind": "fact", "claim": "The marina has been closed since 2025.", "passage_ids": facts[0]["passage_ids"] if facts else []}
+    # What is cited as evidence against is not repeated among the findings.
+    opposed = {pid for f in against for pid in f["passage_ids"]}
+    facts = [f for f in facts if not set(f["passage_ids"]) & opposed]
+    marina = [f for f in facts if "marina" in f["text"].lower()]
+    counts = [f for f in facts if f not in marina]
+    sections = [
+        {"heading": "What the counts show", "sentences": [{"text": "Three kinds of source bear on the question.", "kind": "framing", "claim": "", "passage_ids": []}, *counts]},
+        {"heading": "Near the marina", "sentences": [*marina, planted]},
+    ]
+    return Turn(text=json.dumps({"title": "How the lake's nesting population is changing", "sections": sections, "disagreements": [], "not_found": ["Counts from before 2015."], "against": against}))
 
 
-def _checker() -> ScriptedLLM:
-    def turn(req):
-        text = req.messages[0].text
-        claim = text.split("Claim: ", 1)[1].split("\n\nPassages:", 1)[0].strip().rstrip(".")
-        found = claim in text.split("\n\nPassages:", 1)[1]
-        return Turn(text=json.dumps({"verdict": "supported" if found else "unsupported", "quote": claim if found else "", "reason": "The passage states this." if found else "No passage says this."}))
+def checker_turn(req):
+    text = req.messages[0].text
+    claim = text.split("Claim: ", 1)[1].split("\n\nPassages:", 1)[0].strip().rstrip(".")
+    found = claim in text.split("\n\nPassages:", 1)[1]
+    return Turn(text=json.dumps({"verdict": "supported" if found else "unsupported", "quote": claim if found else "", "reason": "The passage states this." if found else "No passage says this."}))
 
-    return ScriptedLLM(turn, model="demo-checker")
+
+TURNS = {"supervisor": supervisor_turn, "searcher": searcher_turn, "writer": writer_turn, "checker": checker_turn}
+
+
+def scripted(role: str) -> ScriptedLLM:
+    """A fresh scripted model for `role`: deterministic rules, no network, no cost."""
+    return ScriptedLLM(TURNS[role], model=f"demo-{role}")
 
 
 def demo_service(dsn: str, note: str = ""):
@@ -190,10 +186,44 @@ def demo_service(dsn: str, note: str = ""):
 def demo_deps(dsn: str) -> Deps:
     site = _Site()
     docs = [SearchResult(site.base + path, title, " ".join(paras)[:300], published) for path, (title, published, paras) in CORPUS.items()]
-    roles = {"supervisor": _supervisor, "searcher": _searcher, "writer": _writer, "checker": _checker}
     return Deps(
-        llm_for=lambda role: roles[role](),
+        llm_for=scripted,
         search=LocalSearch(docs),
         fetcher=Fetcher(httpx.Client(timeout=10.0), per_host_delay=0.2),
         store=open_store(dsn),
     )
+
+
+# ---- the stand-in of the hosted version ------------------------------------------
+
+SAMPLE = "https://sample.invalid"  # .invalid never resolves: these addresses exist only inside this app
+
+
+def sample_transport() -> httpx.MockTransport:
+    """The invented corpus, answered inside the process: no server, no socket, nothing fetched from anywhere."""
+    pages = {"/robots.txt": ("text/plain", b"User-agent: *\nAllow: /\n")}
+    for path in CORPUS:
+        pages[path] = ("text/html", page_html(path).encode())
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        found = pages.get(request.url.path) if request.url.host == "sample.invalid" else None
+        if found is None:
+            return httpx.Response(404, headers={"Content-Type": "text/plain"}, content=b"not part of the invented sample")
+        return httpx.Response(200, headers={"Content-Type": found[0]}, content=found[1])
+
+    return httpx.MockTransport(answer)
+
+
+def sample_documents() -> list[SearchResult]:
+    return [SearchResult(SAMPLE + path, title, " ".join(paras)[:300], published) for path, (title, published, paras) in CORPUS.items()]
+
+
+def standin_deps(store) -> Deps:
+    """The hosted version's "Try without a key": scripted models on the invented sample, served in-process, on the visitor's store."""
+    return Deps(
+        llm_for=scripted,
+        search=LocalSearch(sample_documents()),
+        fetcher=Fetcher(httpx.Client(transport=sample_transport(), timeout=10.0), per_host_delay=0.2),
+        store=store,
+    )
+

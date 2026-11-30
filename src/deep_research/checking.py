@@ -47,7 +47,10 @@ def _unconfirmed(sentence: dict[str, Any], why: str, *, stopped: bool = False) -
 
 def not_repaired(by: str, *, rewritten: bool = False) -> str:
     """Why a fact that failed its check is under Not confirmed when the run stopped before it could be repaired."""
-    cause = "the run stopped at its spend cap" if by == "cap" else "the run stopped because you stopped it"
+    cause = {
+        "cap": "the run stopped at its spend cap",
+        "time": "the run stopped at the hosted version's time limit",
+    }.get(by, "the run stopped because you stopped it")
     return f"not repaired: {cause}" + (", so its rewrite was not checked" if rewritten else "")
 
 

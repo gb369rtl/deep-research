@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from .search.providers import PROVIDERS, SearchResult, make_search
 from .store import FINISHED, open_store
 
 DEFAULT_DSN = "postgresql://postgres:research@127.0.0.1:5432/research"
+log = logging.getLogger(__name__)
 
 
 class NotReady(RuntimeError):
@@ -73,16 +75,30 @@ class ResearchService:
     starts; what they stored is kept. One server per database.
     """
 
-    def __init__(self, deps: Deps, *, rounds: int = 2, config: Config | None = None):
+    time_limit_s: int | None = None  # the hosted version's limit on one run's work, recorded when it stops a run
+
+    def __init__(
+        self, deps: Deps, *, rounds: int = 2, config: Config | None = None, recover: bool = True,
+        on_finish: Callable[[str], None] | None = None, describe: Callable[[Exception, str], tuple[str, str]] | None = None,
+    ):
+        """`recover=False` leaves unfinished runs alone (a second service on a store another one is using).
+
+        `on_finish(run_id)` is called when a run's work in the background ends, however it ended.
+        `describe(exc, stage)` gives the sentence and the technical detail recorded for a failure
+        (the hosted version words them for a visitor and removes their key).
+        """
         self.deps = deps
         self.config = config or Config(mode="custom", search=getattr(deps.search, "name", "custom"))
         self.graph = build_research_graph(deps, review_plan=True, rounds=rounds)
         self._threads: dict[str, threading.Thread] = {}
         self._running: set[str] = set()
         self._lock = threading.RLock()
-        for run in deps.store.unfinished_runs():
-            if deps.store.stop_run(run["id"]):
-                deps.store.event(run["id"], "stopped", {"stage": run["status"], "by": "restart"})
+        self._on_finish = on_finish
+        self._describe = describe or (lambda exc, stage: (explain(exc, stage), technical(exc)))
+        if recover:
+            for run in deps.store.unfinished_runs():
+                if deps.store.stop_run(run["id"]):
+                    deps.store.event(run["id"], "stopped", {"stage": run["status"], "by": "restart"})
 
     def _stopped(self, run_id: str, by: str) -> None:
         """Mark the run stopped with what it spent so far. Called with the lock held."""
@@ -93,6 +109,8 @@ class ResearchService:
         hit = self.deps.meters[run_id].hit if run_id in self.deps.meters else None
         if hit is not None:  # the spend cap stopped it, not the person
             data |= {"by": "cap", "cap": hit.cap, "spent": hit.spent, "next": hit.next_call, "role": hit.role}
+        elif by == "time":
+            data |= {"limit_s": self.time_limit_s}
         if self.deps.store.stop_run(run_id, usage=by_role, cost_usd=total):
             self.deps.store.event(run_id, "stopped", data)
 
@@ -103,19 +121,26 @@ class ResearchService:
                 work()
             except Exception as exc:  # the run records what happened; the server keeps going
                 error = exc
-            with self._lock:
-                self._running.discard(run_id)
-                if self.deps.stopping(run_id):
-                    self._stopped(run_id, by="you")
-                elif error is not None:
-                    run = self.deps.store.run(run_id) or {}
-                    stage = str(run.get("status") or "").replace("_", " ")
-                    rows = self.deps.usage_so_far(run_id)
-                    by_role, total = summarise_usage(rows) if rows else ({}, None)
-                    self.deps.store.update_run(run_id, status="failed", error=explain(error, stage), usage=by_role or None, cost_usd=total)
-                    self.deps.store.event(run_id, "failed", {"stage": stage, "detail": technical(error)})
-                if (self.deps.store.run(run_id) or {}).get("status") in FINISHED:
-                    self.deps.forget(run_id)
+            try:
+                with self._lock:
+                    self._running.discard(run_id)
+                    if self.deps.stopping(run_id):
+                        self._stopped(run_id, by=self.deps.stop_reasons.get(run_id, "you"))
+                    elif error is not None:
+                        run = self.deps.store.run(run_id) or {}
+                        stage = str(run.get("status") or "").replace("_", " ")
+                        rows = self.deps.usage_so_far(run_id)
+                        by_role, total = summarise_usage(rows) if rows else ({}, None)
+                        sentence, detail = self._describe(error, stage)
+                        self.deps.store.update_run(run_id, status="failed", error=sentence, usage=by_role or None, cost_usd=total)
+                        self.deps.store.event(run_id, "failed", {"stage": stage, "detail": detail})
+                    if (self.deps.store.run(run_id) or {}).get("status") in FINISHED:
+                        self.deps.forget(run_id)
+            except Exception:  # the store went away under the run (a hosted session that ended): nothing left to record
+                log.warning("run %s: could not record how it ended", run_id, exc_info=True)
+            finally:
+                if self._on_finish is not None:
+                    self._on_finish(run_id)
 
         t = threading.Thread(target=target, name=f"research-{run_id}", daemon=True)
         with self._lock:
@@ -123,13 +148,14 @@ class ResearchService:
             self._running.add(run_id)
         t.start()
 
-    def start(self, question: str) -> str:
+    def start(self, question: str, options: RunOptions | None = None, *, run_id: str | None = None) -> str:
+        """Plan a run in the background; `options` may set a spend cap that covers planning too."""
         if not self.config.ready:
             raise NotReady(self.config.problems)
-        run_id = new_run_id()
+        run_id = run_id or new_run_id()
 
         def work() -> None:
-            start(self.graph, self.deps, question, run_id=run_id)
+            start(self.graph, self.deps, question, run_id=run_id, options=options)
             run = self.deps.store.run(run_id)
             if run and run["status"] == "planning" and not self.deps.stopping(run_id):
                 self.deps.store.update_run(run_id, status="awaiting_plan")
@@ -145,21 +171,31 @@ class ResearchService:
             self.deps.store.update_run(run_id, status="searching")
             self._background(run_id, lambda: resume(self.graph, self.deps, run_id, plan, options or RunOptions(), estimate))
 
-    def stop(self, run_id: str) -> str:
-        """Ask a run to stop. Returns "stopping" while steps under way finish, or "stopped" at once when none are."""
+    def stop(self, run_id: str, by: str = "you") -> str:
+        """Ask a run to stop. Returns "stopping" while steps under way finish, or "stopped" at once when none are.
+
+        `by` is who asked: "you" (the person), or "time" (the hosted version's limit on one run).
+        """
         with self._lock:
             run = self.deps.store.run(run_id)
             if run is None:
                 raise KeyError(run_id)
             if run["status"] in FINISHED:
                 raise AlreadyFinished(run["status"])
+            if by != "you":
+                self.deps.stop_reasons[run_id] = by
             self.deps.stops.add(run_id)
-            self.deps.store.event(run_id, "stop_requested", {"stage": run["status"]})
+            self.deps.store.event(run_id, "stop_requested", {"stage": run["status"], **({"by": by} if by != "you" else {})})
             if run_id in self._running:
                 return "stopping"
-            self._stopped(run_id, by="you")
+            self._stopped(run_id, by=by)
             self.deps.forget(run_id)
             return "stopped"
+
+    def working(self, run_id: str) -> bool:
+        """The run's work is under way in the background (planning, or searching to checking)."""
+        with self._lock:
+            return run_id in self._running
 
     def wait(self, run_id: str, timeout: float = 60) -> None:
         t = self._threads.get(run_id)
