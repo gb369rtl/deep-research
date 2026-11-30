@@ -22,7 +22,7 @@ from .fetch.fetcher import Fetcher
 from .graph import Deps
 from .llm import ScriptedLLM, ToolResultsMessage, Turn
 from .search.providers import LocalSearch, SearchResult
-from .store import Store
+from .store import open_store
 
 NOTICE = "This page is invented for the deep-research demo."
 
@@ -195,5 +195,5 @@ def demo_deps(dsn: str) -> Deps:
         llm_for=lambda role: roles[role](),
         search=LocalSearch(docs),
         fetcher=Fetcher(httpx.Client(timeout=10.0), per_host_delay=0.2),
-        store=Store(dsn),
+        store=open_store(dsn),
     )

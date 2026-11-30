@@ -350,3 +350,12 @@ class Store:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def open_store(dsn: str):
+    """The store `dsn` names: `sqlite:///path/to/file.db` (or `sqlite:///:memory:`) for SQLite, anything else for PostgreSQL."""
+    if dsn.startswith("sqlite://"):
+        from .sqlite_store import SqliteStore
+
+        return SqliteStore(dsn.removeprefix("sqlite://").removeprefix("/") or ":memory:")
+    return Store(dsn)
