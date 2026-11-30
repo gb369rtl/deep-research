@@ -45,15 +45,23 @@ def env_vars_as_code(text: str) -> Markup:
     return Markup(_ENV_VAR.sub(lambda m: f"<code>{m.group(0)}</code>", str(escape(text))))
 
 
+def spend_words(value: float | None) -> str:
+    """Spend while a run works: to the hundredth of a cent below a cent, so a cheap run's spend still moves."""
+    if value is None:
+        return "—"
+    return f"${value:.4f}" if 0 < value < 0.01 else f"${value:.2f}"
+
+
 def configure(env: Any, config: Config, *, root: str = "/") -> None:
     """The globals and filters every page template uses. `root` is the path to the site's top, ending in a slash."""
     env.globals.update(
         config=config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS,
         kinds=labels.KINDS, kind_names=labels.NAMES, kind_examples=labels.EXAMPLES,
         released_words=released_words, unconfirmed_why=unconfirmed_why,
-        root=root, replay=None,
+        root=root, replay=None, hosted=None,
     )
     env.filters["money"] = money
+    env.filters["spend"] = spend_words
     env.filters["env_vars"] = env_vars_as_code
 
 

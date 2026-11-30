@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -50,21 +51,136 @@ class PlanBody(BaseModel):
     spend_cap_usd: float | None = None  # stop before any model call that could take the run past this
 
 
+# ---- what the self-hosted app and the hosted version (hosted/app.py) share ----------------
+
+
+def models_of(service: ResearchService, run: dict[str, Any]) -> dict[str, str]:
+    return (run.get("settings") or {}).get("models") or service.config.public()["models"]
+
+
+def estimate_for(service: ResearchService, run: dict[str, Any]):
+    """The plan's cost estimate, from its tier, the models and what planning has already cost; None if a price is missing."""
+    tier = TIERS.get(run.get("tier") or "") or TIERS["comparative"]
+    models = models_of(service, run)
+    store = service.deps.store
+    return estimate(models, tier.budget, spent=service.deps.meter(run["id"]).spent, history=store.recorded_costs(models), follow_ups=MAX_FOLLOW_UPS)
+
+
+def run_body(service: ResearchService, run: dict[str, Any]) -> dict[str, Any]:
+    """A run as the API returns it, with how it ended or, while it waits for its plan, the estimate."""
+    body = json.loads(json.dumps(run, default=str))
+    if run["status"] in ("stopped", "failed"):  # the same sentences as the page and the export
+        body["outcome"] = outcome(run, service.deps.store.events(run["id"]))
+    if run["status"] == "awaiting_plan":  # what the proposed plan should cost, before anything is searched
+        est = estimate_for(service, run)
+        n = len(run.get("plan") or []) + (1 if RunOptions.from_dict(run.get("options")).is_contested else 0)
+        body["estimate"] = est.to_dict(n) if est else None
+    return body
+
+
+def checked_plan(service: ResearchService, run: dict[str, Any], body: PlanBody) -> tuple[list[str], RunOptions, dict[str, Any] | None]:
+    """The person's plan and choices, checked: (plan, options with the estimate shown, the estimate); HTTP 400 with a sentence if not usable."""
+    if run["status"] != "awaiting_plan":
+        raise HTTPException(409, f"the run is {run['status']}, not waiting for a plan")
+    plan = [p.strip() for p in body.plan if p.strip()][:9]
+    if not plan:
+        raise HTTPException(400, "The plan needs at least one sub-question.")
+    try:
+        options = parse_options(body.model_dump(exclude_none=True), web_search=service.config.web_search, judged=RunOptions.from_dict(run.get("options")))
+        spent = service.deps.meter(run["id"]).spent
+        if options.spend_cap_usd is not None:
+            missing = unpriced(models_of(service, run))
+            if missing:
+                raise OptionsError(f"A spend cap needs a price for every model, and prices.json has none for {', '.join(missing)}. Remove the cap or add the price.")
+            if options.spend_cap_usd <= spent:
+                raise OptionsError(f"Planning has already cost {money(spent)}; set a spend cap above that.")
+    except OptionsError as exc:
+        raise HTTPException(400, str(exc)) from None
+    est = estimate_for(service, run)
+    n = len(plan) + (1 if options.is_contested else 0)
+    if est is not None:  # kept with the run, so the report can show what was expected
+        options = replace(options, estimate=(round(est.typical(n), 4), round(est.full(n), 4)))
+    return plan, options, est.to_dict(n) if est else None
+
+
+def spend_of(service: ResearchService, run: dict[str, Any]) -> dict[str, Any]:
+    """What the run has spent so far, as tokens and dollars: from its meter while it works, else from its record."""
+    rows = service.deps.usage_so_far(run["id"])
+    if rows:
+        tokens = {k: sum(r.get(k) or 0 for r in rows) for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")}
+        known = all(r.get("cost_usd") is not None for r in rows)
+        usd = sum(r.get("cost_usd") or 0.0 for r in rows) if known else None
+    else:
+        usage = run.get("usage") or {}
+        tokens = {k: sum((u or {}).get(k) or 0 for u in usage.values()) for k in ("input_tokens", "output_tokens", "cache_read_tokens")}
+        tokens["cache_write_tokens"] = 0
+        usd = run.get("cost_usd")
+    cap = RunOptions.from_dict(run.get("options")).spend_cap_usd
+    return {"usd": usd, **tokens, "cap": cap, "calls": len(rows)}
+
+
+def event_stream(service: ResearchService, run_id: str, after: int, touch: Callable[[], None] | None = None):
+    """The run's progress as server-sent events, with its spend as `cost` events, until it finishes or waits for its plan."""
+    store = service.deps.store
+
+    async def events():
+        last, spent = after, None
+        while True:
+            if touch is not None:
+                touch()
+            try:
+                rows = await asyncio.to_thread(store.events, run_id, last)
+                run = await asyncio.to_thread(store.run, run_id)
+            except Exception:  # the store went away (a hosted session that ended): the page's next request says so
+                return
+            for e in rows:
+                last = e["seq"]
+                yield f"id: {e['seq']}\nevent: {e['kind']}\ndata: {json.dumps({**e['data'], 'at': e['at'].isoformat()}, default=str)}\n\n"
+            if run is None:
+                return
+            now = spend_of(service, run)
+            if now != spent and now["calls"]:
+                spent = now
+                yield f"event: cost\ndata: {json.dumps(now)}\n\n"
+            if run["status"] in FINISHED or run["status"] == "awaiting_plan":
+                yield f"event: status\ndata: {json.dumps({'status': run['status']})}\n\n"
+                return
+            await asyncio.sleep(1.0)
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+def markdown_export(store: Any, run: dict[str, Any]) -> Response:
+    text = run_markdown(store, run)
+    if text is None:
+        word = STATUS_WORDS.get(run["status"], run["status"])
+        raise HTTPException(409, f"The run is still {word}. Its report can be exported once it is done, or what it gathered once it is stopped.")
+    return Response(
+        text, media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename(run)}"'},
+    )
+
+
+def passage_json(store: Any, passage_id: int) -> dict[str, Any]:
+    rows = store.passages([passage_id])
+    if passage_id not in rows:
+        raise HTTPException(404, "no such passage")
+    return passage_body(passage_id, rows[passage_id])
+
+
+def plan_context(service: ResearchService, run: dict[str, Any]) -> dict[str, Any]:
+    """The estimate a run waiting for its plan shows (none once it has a report)."""
+    if run["status"] == "awaiting_plan" and not run.get("report"):
+        return {"estimate": estimate_for(service, run), "unpriced": unpriced(models_of(service, run))}
+    return {}
+
+
 def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "web" / "templates")
     configure(templates.env, service.config)
     store = service.deps.store
-
-    def models_of(run: dict[str, Any]) -> dict[str, str]:
-        return (run.get("settings") or {}).get("models") or service.config.public()["models"]
-
-    def estimate_for(run: dict[str, Any]):
-        """The plan's cost estimate, from its tier, the models and what planning has already cost; None if a price is missing."""
-        tier = TIERS.get(run.get("tier") or "") or TIERS["comparative"]
-        models = models_of(run)
-        return estimate(models, tier.budget, spent=service.deps.meter(run["id"]).spent, history=store.recorded_costs(models), follow_ups=MAX_FOLLOW_UPS)
 
     def run_or_404(run_id: str) -> dict[str, Any]:
         run = store.run(run_id)
@@ -106,58 +222,22 @@ def create_app(service: ResearchService) -> FastAPI:
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: str):
         run = run_or_404(run_id)
-        plan = {"estimate": estimate_for(run), "unpriced": unpriced(models_of(run))} if run["status"] == "awaiting_plan" and not run.get("report") else {}
-        return templates.TemplateResponse(request, "run.html", run_context(store, run, **plan))
+        context = run_context(store, run, **plan_context(service, run)) | {"spend": spend_of(service, run)}
+        return templates.TemplateResponse(request, "run.html", context)
 
     @app.get("/api/runs/{run_id}")
     def run_json(run_id: str):
-        run = run_or_404(run_id)
-        body = json.loads(json.dumps(run, default=str))
-        if run["status"] in ("stopped", "failed"):  # the same sentences as the page and the export
-            body["outcome"] = outcome(run, store.events(run_id))
-        if run["status"] == "awaiting_plan":  # what the proposed plan should cost, before anything is searched
-            est = estimate_for(run)
-            n = len(run.get("plan") or []) + (1 if RunOptions.from_dict(run.get("options")).is_contested else 0)
-            body["estimate"] = est.to_dict(n) if est else None
-        return JSONResponse(body)
+        return JSONResponse(run_body(service, run_or_404(run_id)))
 
     @app.post("/api/runs/{run_id}/plan")
     def approve(run_id: str, body: PlanBody):
-        run = run_or_404(run_id)
-        if run["status"] != "awaiting_plan":
-            raise HTTPException(409, f"the run is {run['status']}, not waiting for a plan")
-        plan = [p.strip() for p in body.plan if p.strip()][:9]
-        if not plan:
-            raise HTTPException(400, "The plan needs at least one sub-question.")
-        try:
-            options = parse_options(body.model_dump(exclude_none=True), web_search=service.config.web_search, judged=RunOptions.from_dict(run.get("options")))
-            spent = service.deps.meter(run_id).spent
-            if options.spend_cap_usd is not None:
-                missing = unpriced(models_of(run))
-                if missing:
-                    raise OptionsError(f"A spend cap needs a price for every model, and prices.json has none for {', '.join(missing)}. Remove the cap or add the price.")
-                if options.spend_cap_usd <= spent:
-                    raise OptionsError(f"Planning has already cost {money(spent)}; set a spend cap above that.")
-        except OptionsError as exc:
-            raise HTTPException(400, str(exc)) from None
-        est = estimate_for(run)
-        n = len(plan) + (1 if options.is_contested else 0)
-        if est is not None:  # kept with the run, so the report can show what was expected
-            options = replace(options, estimate=(round(est.typical(n), 4), round(est.full(n), 4)))
-        service.approve(run_id, plan, options, est.to_dict(n) if est else None)
+        plan, options, est = checked_plan(service, run_or_404(run_id), body)
+        service.approve(run_id, plan, options, est)
         return {"status": "searching", "plan": plan}
 
     @app.get("/runs/{run_id}/report.md")
     def export_markdown(run_id: str):
-        run = run_or_404(run_id)
-        text = run_markdown(store, run)
-        if text is None:
-            word = STATUS_WORDS.get(run["status"], run["status"])
-            raise HTTPException(409, f"The run is still {word}. Its report can be exported once it is done, or what it gathered once it is stopped.")
-        return Response(
-            text, media_type="text/markdown; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{filename(run)}"'},
-        )
+        return markdown_export(store, run_or_404(run_id))
 
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     def stop_json(run_id: str):
@@ -178,27 +258,11 @@ def create_app(service: ResearchService) -> FastAPI:
 
     @app.get("/api/passages/{passage_id}")
     def passage(passage_id: int):
-        rows = store.passages([passage_id])
-        if passage_id not in rows:
-            raise HTTPException(404, "no such passage")
-        return passage_body(passage_id, rows[passage_id])
+        return passage_json(store, passage_id)
 
     @app.get("/api/runs/{run_id}/stream")
     async def stream(run_id: str, after: int = 0):
         run_or_404(run_id)
-
-        async def events():
-            last = after
-            while True:
-                for e in await asyncio.to_thread(store.events, run_id, last):
-                    last = e["seq"]
-                    yield f"id: {e['seq']}\nevent: {e['kind']}\ndata: {json.dumps({**e['data'], 'at': e['at'].isoformat()}, default=str)}\n\n"
-                status = (await asyncio.to_thread(store.run, run_id))["status"]
-                if status in FINISHED or status == "awaiting_plan":
-                    yield f"event: status\ndata: {json.dumps({'status': status})}\n\n"
-                    return
-                await asyncio.sleep(1.0)
-
-        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        return event_stream(service, run_id, after)
 
     return app

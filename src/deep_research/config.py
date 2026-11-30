@@ -21,7 +21,7 @@ ROLE_LABELS = {"supervisor": "Supervisor", "searcher": "Searchers", "writer": "W
 ROLE_ENV = {role: f"DEEP_RESEARCH_{role.upper()}" for role in ROLES}
 
 SEARCH_KEYS = {"tavily": "TAVILY_API_KEY", "exa": "EXA_API_KEY", "brave": "BRAVE_API_KEY"}
-SEARCH_LABELS = {"tavily": "Tavily", "exa": "Exa", "brave": "Brave", "local": "Demo corpus"}
+SEARCH_LABELS = {"tavily": "Tavily", "exa": "Exa", "brave": "Brave", "local": "Demo corpus", "listed": "none: only the pages you list"}
 PROVIDER_LABELS = {"anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Gemini", "openrouter": "OpenRouter", "scripted": "Scripted"}
 DEFAULT_SEARCH = "tavily"
 

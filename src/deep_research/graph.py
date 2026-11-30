@@ -64,6 +64,7 @@ class Deps:
     emit: Callable[[str, dict[str, Any]], None] = field(default=lambda kind, data: None)
     max_concurrency: int = 8
     stops: set[str] = field(default_factory=set)  # runs asked to stop
+    stop_reasons: dict[str, str] = field(default_factory=dict)  # who asked, when not the person: "time" (the hosted version's limit)
     meters: dict[str, Meter] = field(default_factory=dict)  # each run's spending so far, call by call
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -81,9 +82,11 @@ class Deps:
             raise RunStopped(run_id)
 
     def stopped_by(self, run_id: str) -> str:
-        """Who stopped the run: "cap" when its spend cap refused a call, else "you"."""
+        """Who stopped the run: "cap" when its spend cap refused a call, "time" at the hosted version's time limit, else "you"."""
         meter = self.meters.get(run_id)
-        return "cap" if meter is not None and meter.hit is not None else "you"
+        if meter is not None and meter.hit is not None:
+            return "cap"
+        return self.stop_reasons.get(run_id, "you")
 
     def spend(self, run_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """A node's usage, for the run's totals; the meter has already recorded each call as it was made."""
@@ -108,6 +111,7 @@ class Deps:
         with self._lock:
             self.meters.pop(run_id, None)
         self.stops.discard(run_id)
+        self.stop_reasons.pop(run_id, None)
 
 
 class State(TypedDict, total=False):
