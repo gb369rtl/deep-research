@@ -2,6 +2,8 @@
 
 See it: https://gb369rtl.github.io/deep-research/ (recorded runs, replayed)
 
+Try it live: being deployed. The hosted version, where you bring your own Anthropic API key (or try the stand-in without one), is built and tested: [The hosted version](#the-hosted-version). Its address goes on the page above once it is deployed.
+
 A research agent that answers a question with a written report in which every sentence of findings cites a passage that was actually fetched and stored, and a separate check reads each sentence against that passage before the report is released. Anything the check cannot confirm is taken out and listed at the end, not left in. You ask in the browser, edit the plan and choose what it may read (the web, only some sites, or only pages you list) before any searching starts, see what it should cost and cap what it may spend, watch the searchers read, stop the run if you want, and take the finished report away as Markdown with numbered sources or as a PDF. Every source is labelled by type beside its citation, and a contested question gets a section for the evidence against.
 
 <p><img src="docs/report.png" alt="A finished report: contents on the left; the text with numbered citations, each followed by its source type (official, paper, news); an Evidence against section; and the cited passage open in the margin with its source type and the checked words highlighted" width="74%"> <img src="docs/report-phone.png" alt="The same report on a phone, with the passage open as a sheet at the bottom" width="22%"></p>
@@ -96,6 +98,93 @@ uv run deep-research replay --out _site    # then serve _site with any static fi
 
 `replay/data/replays.json` lists what to show, in order. A run exported with `deep-research export` becomes its run page (the passages the margin opens are carried in the page), its plan as approved with the estimate shown (controls disabled), and its Markdown export; a run whose data is gone can be listed as the Markdown file it exported. The build fails on a broken internal link or an absolute path, and the Pages workflow (`.github/workflows/pages.yml`) rebuilds and publishes the site on every push to `main`. To add a run: export it into `replay/data`, add it to `replays.json`, push. Wikipedia text quoted in the margin is credited to its contributors under CC BY-SA 4.0, with links.
 
+## The hosted version
+
+<p><img src="docs/live.png" alt="The hosted version's home page: the question box, the field for your Anthropic API key with the line that it is used only for this session, sent only to Anthropic and never stored or logged, the choice of model with Claude Haiku 5.5 as the default, the buttons Plan the research and Try without a key, and a table of how the hosted version works: sources, your key, your data, limits" width="70%"> <img src="docs/live-phone.png" alt="The same page on a phone" width="24%"></p>
+
+`PUBLIC_MODE=1` turns the same image into a version strangers can use on a small shared server, with their own Anthropic key. It needs no database server and no key of its own. What a visitor does:
+
+1. **Asks.** Types a question and pastes their Anthropic API key, in one field that says it is "used only for this session, sent only to Anthropic, never stored or logged", with a link to console.anthropic.com. "Check the key" asks Anthropic for its model list, which costs nothing, and says plainly what is wrong: an invalid key, a rate limit, an overloaded API. They choose the model for the supervisor, searchers and writer: Claude Haiku 5.5 by default, or Claude Sonnet 5.5 or Claude Opus 5.5; the checker is always Claude Haiku 5.5.
+2. **Edits the plan.** The plan comes back as in the self-hosted app. They list the pages to read, up to 8 (or take the six public pages of the recorded runs with one click), see the estimate for the plan as edited, and set the spend cap: $0.50 unless they change it, $5 at most. With Sonnet or Opus the page says how much the writer's one call reserves, so a cap that would stop the run before writing is visible beforehand.
+3. **Watches.** The register fills as pages are read and searched, and a line shows what the run has spent on their key so far, in dollars (to the hundredth of a cent) and tokens. They can stop it. A run that reaches its cap stops before the call that could pass it, and says so.
+4. **Reads and takes it away.** The report with every fact checked against its stored passage: the passage opens in the margin with the checked words highlighted, "Evidence against" and "Not confirmed" as always, and the receipt with the cost on their key. Markdown with numbered sources, or print to PDF.
+5. **Leaves.** Everything they gave lives in their session only, and is deleted after 30 minutes without activity, or at once with "End my session and delete everything now". A page of an ended session says so in a sentence.
+
+**Without a key**, "Try without a key" runs the stand-in: the scripted models on the invented sample of five pages, answered inside the app, so nothing is fetched from anywhere. Every page it makes says "Stand-in: scripted models on an invented sample, not a real model", and so do its receipt and its Markdown. It shows the whole flow (plan, parallel searchers, a planted false sentence removed by the check, evidence against, a republished copy cited as its original, source labels, the margin), not research.
+
+<img src="docs/live-standin.png" alt="A stand-in report on the hosted version: the masthead says Stand-in: scripted models on an invented sample, not a real model; the text with numbered citations and source types, the planted false sentence struck through under Not confirmed, and the cited passage open in the margin with the checked words highlighted" width="74%">
+
+### Decisions
+
+| Question | Choice | Why |
+|---|---|---|
+| Where the pages come from | The visitor lists them (up to 8); no web search | The measured runs did exactly this, so it is what RESULTS.md backs. Anthropic's server-side web search returns its page content encrypted, which cannot be stored and checked (the reason this project searches through Tavily, Exa or Brave), so the server would still fetch the pages itself, chosen by a model instead of the visitor: more traffic from the shared server on strangers' behalf. An organisation's admin can also turn web search off for its keys, so it would fail for some visitors after planning had been paid for, and it bills $10 per 1,000 searches on top of the tokens. |
+| Fetching those pages | Through the SSRF guard ([fetch/guard.py](src/deep_research/fetch/guard.py)) | Only http and https on ports 80 and 443, no user name or password in the address, every resolved address public: private, loopback, link-local (169.254.169.254, the EC2 metadata service, included), carrier-grade NAT, multicast and reserved addresses are refused, in IPv4 and IPv6 and inside IPv6 forms of IPv4. The check runs before the fetch and again at every connection, on the address actually connected to, so a redirect or a DNS answer that changes cannot get round it. At most 4 MB and 20 seconds a page; robots.txt obeyed. |
+| The database | SQLite in memory, one per session ([sqlite_store.py](src/deep_research/sqlite_store.py)) | The target is 600 MB at peak with the database. PostgreSQL would be a second process holding its own memory on a 2 GB server shared by five apps, and would keep visitors' data on disk. A store in memory per session keeps one visitor's rows out of every other session's reach by construction, writes nothing to disk, and is deleted whole when the session ends; a restart leaves nothing behind. The self-hosted app keeps PostgreSQL (or a SQLite file). |
+| The visitor's key | In the tab's sessionStorage, sent only in the `X-Anthropic-Key` header | Held by the server only while that visitor's run is working, sent to api.anthropic.com and nowhere else (the server's own keys are removed from its environment at start), and dropped when the work ends. Every log record is redacted as it is made, and the sentence and detail recorded for a failed run are redacted too. A test drives whole runs with a fake `sk-ant-test-...` key, including a failure whose message repeats the key, and finds it in no log, file, database, response or built site. |
+
+### Limits
+
+Constants in [hosted/limits.py](src/deep_research/hosted/limits.py); the home page and the plan show them where they matter.
+
+| Limit | Value |
+|---|---|
+| Runs working at once on the server | 2 (then "This server is busy ... Try again in a minute") |
+| Runs per address per hour | 10; key checks 30 |
+| One run's time | 10 minutes, then it stops as if Stop were pressed, and says why |
+| Pages per run | 8, each at most 4 MB and 20 seconds |
+| Spend cap | $0.50 by default, $5 at most; one run per session at a time |
+| Question, sub-question, request | 600 characters, 400 characters, 64 KB |
+| Session | deleted after 30 minutes without a request; 200 sessions at once |
+
+Hardening: a Content-Security-Policy with no third-party scripts (the fonts and CSS come from the app), `nosniff`, no referrer, no framing, `no-store` on every page; no API docs; the access log holds method, path, status and time only, never a header or a query string; libraries that log addresses (httpx, the SDK) log only warnings, so the pages a visitor lists are not kept in the server's log; errors show a sentence, never a stack trace. No code a visitor sends is run. In the image the app runs as a non-root user and works with a read-only root filesystem.
+
+### Memory and cold start
+
+Measured 2026-11-30 on the build server (amd64, AMD EPYC, shared with other work, so the times are indicative), the container limited to 600 MB with a read-only root, a browser driving whole visitor sessions (a stand-in run, then a run on a key over the six public pages of the recorded runs, against a local fake of the Anthropic API) ([RESULTS.md](RESULTS.md#the-hosted-version-2026-11-30)):
+
+| | `docker stats` | cgroup peak |
+|---|---:|---:|
+| Idle, after start | 93 MiB | 108 MiB |
+| One visitor's session, at its peak | | 260 MiB |
+| Two visitors' runs at once (the limit), at their peak | | 331 MiB |
+| Between sessions, after five of them (a sixth was refused by the per-address limit) | 183 MiB | |
+
+Cold start, from `docker start` to `/healthz` answering 200: about 1.5 s (1.46 to 1.82 s over seven starts, the same with the container held to 2 CPUs and 600 MB). The arm64 job in CI prints the same measure for the arm64 build.
+
+### Deploying it
+
+```
+docker build -t deep-research:latest .          # CI builds it for linux/amd64 and linux/arm64
+docker run -d --name deep-research --restart unless-stopped \
+  -p 127.0.0.1:8001:8000 -e PUBLIC_MODE=1 \
+  --memory 600m --read-only --tmpfs /tmp:size=16m --cap-drop ALL --security-opt no-new-privileges \
+  deep-research:latest
+```
+
+and in the Caddyfile, which ends TLS and sets `X-Forwarded-For` and `X-Forwarded-Proto` (the run page's progress is a server-sent event stream, which Caddy passes through as it is):
+
+```
+deep-research.{$HOST} {
+	reverse_proxy 127.0.0.1:8001
+}
+```
+
+| Variable | Value |
+|---|---|
+| `PUBLIC_MODE` | `1` |
+| `FORWARDED_ALLOW_IPS` | optional: the addresses whose forwarded headers are trusted. Default `*`, which is right when the port is published on 127.0.0.1 only, as above, so only Caddy reaches it |
+| `DEEP_RESEARCH_ANTHROPIC_URL` | leave unset. For tests only: a loopback address (a fake API, or the budget gate) to send model calls to instead of api.anthropic.com; any other address is refused at start |
+
+Nothing else: no key, no database. `/healthz` answers 200 with the mode, the session count and the limits. The app can be stopped at any moment and started again (idle servers are stopped): every session ends with it, and a visitor's next page says their session ended and nothing was kept. Once deployed, put the address in `replay/live.json` (`{"url": "https://deep-research.<HOST>/"}`) and push: the landing page's first button becomes "Try it live".
+
+To try it on your machine with no key, the fake Anthropic API the tests use answers every role (keys starting `sk-ant-test-` work; `sk-ant-test-invalid...`, `-nocredit...`, `-ratelimited...` and `-overloaded...` fail as named):
+
+```
+uv run python tests/fake_anthropic.py --port 9100 &
+PUBLIC_MODE=1 DEEP_RESEARCH_ANTHROPIC_URL=http://127.0.0.1:9100 uv run deep-research serve --port 8001
+```
+
 ## Configuration
 
 Settings come from the environment; keys are read only from there and never shown or stored. The new-run form lists the search provider and the model for each role (or that the demo is running), and so does `/healthz`.
@@ -109,6 +198,8 @@ Settings come from the environment; keys are read only from there and never show
 | `DEEP_RESEARCH_SUPERVISOR`, `DEEP_RESEARCH_SEARCHER`, `DEEP_RESEARCH_WRITER`, `DEEP_RESEARCH_CHECKER` | The model for a role, as `provider:model` | below |
 | `DEEP_RESEARCH_DSN` | PostgreSQL address, or `sqlite:///path/to/research.db` to keep the runs in one SQLite file with no PostgreSQL | `postgresql://postgres:research@127.0.0.1:5432/research` (Compose sets its own) |
 | `DEEP_RESEARCH_PORT`, `DEEP_RESEARCH_PG_PORT` | Host ports Compose publishes on 127.0.0.1 | `8000`, `5432` |
+| `PUBLIC_MODE` | `1` serves [the hosted version](#the-hosted-version) instead: visitors' own keys or the stand-in, sessions in memory; every key and DSN above is ignored | off |
+| `FORWARDED_ALLOW_IPS`, `DEEP_RESEARCH_ANTHROPIC_URL` | The hosted version only: [Deploying it](#deploying-it) | `*`, api.anthropic.com |
 
 | Flag (`serve`) | What it does | Default |
 |---|---|---|
@@ -146,7 +237,7 @@ The UI binds to localhost (Compose publishes it on `127.0.0.1` only). To use it 
 ssh -L 8000:127.0.0.1:8000 user@host
 ```
 
-There is no login, so do not expose it publicly.
+There is no login, so do not expose it publicly; to let strangers use it, run [the hosted version](#the-hosted-version) instead.
 
 ## Using it
 
@@ -219,13 +310,13 @@ uv run deep-research eval consistency --n 5 --k 3 [--spend-cap 5]     # each of 
 uv run pytest
 ```
 
-PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). CI (`.github/workflows/ci.yml`) runs them, then builds the image and checks that it starts in demo mode.
+PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). The hosted version has its own: [test_hosted.py](tests/test_hosted.py) drives it as visitors do, with runs on a fake key against a local fake of the Anthropic API ([fake_anthropic.py](tests/fake_anthropic.py), which answers 401, 429, 529 and "credit balance too low" too): the key is never written anywhere (logs, files, the database, responses, the built site), Anthropic's errors become sentences, the spend cap stops a run and the spend is shown while it works, one session's runs, pages and passages are never visible to another, expiry and "end my session" delete the data, the limits hold, a listed page that redirects to the metadata service is not read, and the headers and access log are as above; [test_guard.py](tests/test_guard.py) covers the SSRF guard alone; [test_sqlite_store.py](tests/test_sqlite_store.py) the SQLite store; and [test_replay.py](tests/test_replay.py) the landing page's "Try it live" in both states. CI (`.github/workflows/ci.yml`) runs the suite on PostgreSQL and on SQLite, builds the image, checks that it starts in demo mode, starts it in public mode with a read-only root and takes a stand-in run to its report, and does the same on GitHub's arm64 runner.
 
 ## Layout
 
 ```
 src/deep_research/
-  fetch/       fetcher, robots.txt, passages
+  fetch/       fetcher, robots.txt, passages, and the SSRF guard the hosted version fetches through
   search/      Tavily, Exa, Brave, an offline search, and search within listed pages, behind one interface
   agents/      supervisor, searcher, writer, checker
   graph.py     the LangGraph run; checking.py adds check, repair and release
@@ -243,6 +334,7 @@ src/deep_research/
   replay.py    the replay site: static pages of recorded runs, and its link checker
   pages.py     what the run page shows, from a store (the app's or a snapshot)
   api.py, web/ the API and the pages (Apparatus theme, with a print stylesheet)
+  hosted/      the hosted version (PUBLIC_MODE=1): sessions, the visitor's key, limits, its app
   eval/        questions, judge, calibration, audit, ablation, consistency, statistics
   demo.py      the offline demo
   llm/         one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
@@ -250,6 +342,7 @@ Dockerfile, compose.yaml, .env.example   the one-command start
 docs/user-problems.md                    the research behind "The problem"
 replay/data/                             the recorded runs the replay site shows, and replays.json
 .github/workflows/pages.yml              builds the replay site and publishes it to GitHub Pages
+replay/live.json                         the hosted version's address, for the landing page ("" until deployed)
 ```
 
 ## Departures from the design
@@ -288,6 +381,9 @@ The design was reviewed against the state of the field in November 2026 before t
 | — | `ask` always pauses at the plan, printing it and the estimate, and goes on at once with `--yes` | The estimate has to be seen before anything is searched. |
 | — | `eval consistency`: repeated runs and their overlap | Runs of one question vary; that is a number to measure, not assume. |
 | — | `export` (a run as JSON) and `replay` (static pages of recorded runs, on GitHub Pages) | The build server goes away; a visitor should see real runs in the product's own pages without a server, a database or a key. |
+| The store is PostgreSQL | PostgreSQL for the self-hosted app; SQLite (a file, or memory) behind the same interface; the hosted version keeps each visitor's session in its own SQLite store in memory | The hosted version must fit 600 MB with its database on a shared 2 GB server and delete each visitor's data when their session ends; one store per session in memory does both and isolates sessions by construction. The whole suite runs on both stores. |
+| — | The hosted version (`PUBLIC_MODE=1`): visitors bring their own Anthropic key, read only pages they list, Anthropic models only | Strangers should be able to use it, at their own cost and with nothing of theirs kept. Web search and the other providers would need keys of the server's own, or send model-chosen fetches from the shared server. |
+| — | An SSRF guard on the hosted version's fetches | A server that fetches addresses strangers type must not read its own network or the cloud metadata service. |
 
 ## Status
 
@@ -301,6 +397,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | 6 | The API and the report page | done |
 | 7 | The question set and the score | machinery done; the measured run needs API keys, and 20 questions of the owner's own |
 | — | The product around it: history, plan editing, live progress, stop, export, honest configuration, Docker, CI | done; see [RESULTS.md](RESULTS.md) for what was checked |
+| — | The hosted version: visitors' own keys or the stand-in, sessions in memory, limits, the SSRF guard | built and tested; one real run through it on Claude Haiku 5.5 ([RESULTS](RESULTS.md#a-seventh-real-run-through-the-hosted-version-2026-11-30)); deployment is Geetam's step |
 | — | Against users' problems: chosen sources, source labels, evidence against, estimate and spend cap, syndicated copies, a consistency measure | done and tested with stand-in models; chosen sources, labels, evidence against and the spend cap then ran with real models ([RESULTS](RESULTS.md#first-runs-with-real-models-2026-11-27)) |
 
 ## Known limits
@@ -308,6 +405,7 @@ The design was reviewed against the state of the field in November 2026 before t
 - In the demo under Docker, a source's own address points at the corpus server inside the container, so following it from your browser fails; the stored passage in the margin, which is what the report cites, works. The same goes for the demo addresses the plan editor offers.
 - One server per database: a server marks every unfinished run in its database stopped when it starts.
 - Source labels are heuristics: a list of known sites, domain suffixes, a few path patterns and what a page declares about itself. Many pages come out "unknown", a government press release counts as official, and any page on a university domain counts as research.
-- Pages you list are fetched by the server, including addresses on its own network. There is no login, so do not expose it.
+- In the self-hosted app, pages you list are fetched by the server, including addresses on its own network (so you can list intranet pages). There is no login, so do not expose it; the hosted version guards every fetch.
+- The hosted version keeps sessions in the memory of one process: its limits count per container, a restart ends every session, the per-address limit relies on the proxy's `X-Forwarded-For`, and its estimate rests on assumed token counts, since no session keeps finished runs to learn from. It reads only listed pages, and only Anthropic models.
 - The spend cap errs on the safe side: it reserves each call's whole output allowance, so a run near its cap stops earlier than it strictly had to, and searchers near the cap wait for each other. It counts model calls only; the search provider bills separately. Until the server has finished runs with the same models, the estimate rests on assumed token counts.
 - Copies are found among the pages of one run, not across runs, and only by their text.
