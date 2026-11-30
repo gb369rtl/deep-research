@@ -79,7 +79,7 @@ jobs:
         if: always()
         run: docker compose down -v
       - name: The hosted version (PUBLIC_MODE=1, read-only root) starts, and a stand-in run finishes
-        run: .github/public-smoke.sh deep-research:dev 8001
+        run: bash .github/public-smoke.sh deep-research:dev 8001
 
   docker-arm64:
     # The image on ARM64, as the hosted version runs (a Graviton server). It builds and
@@ -99,4 +99,4 @@ jobs:
           cache-from: type=gha,scope=arm64
           cache-to: type=gha,mode=max,scope=arm64
       - name: Start the hosted version on ARM64, time its cold start, and finish a stand-in run
-        run: .github/public-smoke.sh deep-research:arm64 8001
+        run: bash .github/public-smoke.sh deep-research:arm64 8001
