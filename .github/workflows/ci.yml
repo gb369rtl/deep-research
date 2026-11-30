@@ -78,3 +78,25 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+      - name: The hosted version (PUBLIC_MODE=1, read-only root) starts, and a stand-in run finishes
+        run: .github/public-smoke.sh deep-research:dev 8001
+
+  docker-arm64:
+    # The image on ARM64, as the hosted version runs (a Graviton server). It builds and
+    # starts the image only; nothing is pushed anywhere.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image for linux/arm64
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: deep-research:arm64
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
+      - name: Start the hosted version on ARM64, time its cold start, and finish a stand-in run
+        run: .github/public-smoke.sh deep-research:arm64 8001

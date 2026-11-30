@@ -21,6 +21,8 @@ per address per hour, and the time one run's work may take.
 
 from __future__ import annotations
 
+import ctypes
+import gc
 import logging
 import secrets
 import threading
@@ -130,6 +132,19 @@ class Session:
             self.key, self.client = None, None
 
 
+def release_memory() -> None:
+    """Hand the memory an ended session used back to the system, so a small shared server stays small.
+
+    With MALLOC_ARENA_MAX=2 (set in the image) freed memory is mostly reused; malloc_trim returns
+    what is left to the system where glibc provides it, and is skipped elsewhere.
+    """
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 class Hosted:
     """The hosted version's state: every session, the work under way, and the limits."""
 
@@ -200,6 +215,8 @@ class Hosted:
         session.store.close()
         session.services.clear()
         session.runs.clear()
+        release_memory()
+
 
     def expires_at(self, session: Session) -> datetime:
         """When the session will be deleted if the visitor does nothing until then."""
