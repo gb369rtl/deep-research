@@ -150,7 +150,7 @@ Measured 2026-11-30 on the build server (amd64, AMD EPYC, shared with other work
 | Two visitors' runs at once (the limit), at their peak | | 331 MiB |
 | Between sessions, after five of them (a sixth was refused by the per-address limit) | 183 MiB | |
 
-Cold start, from `docker start` to `/healthz` answering 200: about 1.5 s (1.46 to 1.82 s over seven starts, the same with the container held to 2 CPUs and 600 MB). The arm64 job in CI prints the same measure for the arm64 build.
+Cold start, from `docker start` to `/healthz` answering 200: about 1.5 s (1.46 to 1.82 s over seven starts, the same with the container held to 2 CPUs and 600 MB). On GitHub's arm64 runner (CI, 2026-11-30) the arm64 build started in 1.53 s and held 107 MiB after a stand-in run; a t4g.small has fewer and slower cores, so expect somewhat more there.
 
 ### Deploying it
 
