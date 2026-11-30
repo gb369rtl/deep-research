@@ -21,6 +21,12 @@
   <span class="hint">What has been read so far is kept. A stopped run cannot be resumed.</span>
 </form>
 {%- endmacro %}
+{# What the run has spent so far: tokens and dollars, on the visitor's key in the hosted version. Live through the stream's cost events. #}
+{% macro spend_line() -%}
+{% if spend is defined and spend %}
+<p class="spend" id="spend" data-cap="{{ spend.cap or '' }}">{% if config.mode == "demo" %}Spent: <strong data-usd>$0.00</strong>; {{ "the stand-in's" if hosted else "the demo's" }} scripted models cost nothing.{% else %}Spent so far{% if hosted and hosted.kind == "key" %} on your key{% endif %}: <strong data-usd>{{ spend.usd | spend }}</strong> <span class="meta">(<span data-tokens>{{ "{:,}".format(spend.input_tokens + spend.cache_read_tokens + spend.cache_write_tokens) }} tokens in, {{ "{:,}".format(spend.output_tokens) }} out</span>){% if spend.cap and run.status == "planning" %}; spend cap {{ spend.cap | money }}{% endif %}</span>{% endif %}</p>
+{% endif %}
+{%- endmacro %}
 {# How a run that did not finish ended; then what the reader is looking at: its report, checked as far as it got, or only the findings. #}
 {% set stage = (stopped.stage if run.status == "stopped" else failure.stage) or "" %}
 {% macro ending_block() -%}
@@ -30,6 +36,8 @@
   {% if failure.detail %}<details class="detail"><summary>Technical detail</summary><p><code>{{ failure.detail }}</code></p></details>{% endif %}
 {% elif stopped.by == "cap" %}
   <p><strong>Stopped at your spend cap</strong>{% if stage %} while {{ status_words.get(stage, stage) }}{% endif %}. The next {{ stopped.role }} call could have cost up to {{ stopped.next | money }}, which would have taken the run past your {{ stopped.cap | money }} cap ({{ stopped.spent | money }} spent).</p>
+{% elif stopped.by == "time" %}
+  <p><strong>Stopped at the time limit</strong>{% if stage %} while {{ status_words.get(stage, stage) }}{% endif %}. On the hosted version one run may work for {{ ((stopped.limit_s or 600) / 60) | round | int }} minutes, so that a few visitors can share one small server.</p>
 {% elif stopped.by == "restart" %}
   <p><strong>Stopped.</strong> The server restarted while this run was {{ status_words.get(stage, stage) }}. A run's progress lives in the server's memory, so it could not go on; everything it had stored is below.</p>
 {% else %}
@@ -39,13 +47,14 @@
 {% endif %}
 </div>
 {%- endmacro %}
-<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}" data-base="{{ root }}"{% if replay %} data-replay{% endif %}>
+<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}" data-base="{{ root }}"{% if replay %} data-replay{% endif %}{% if hosted %} data-hosted="{{ hosted.kind }}"{% endif %}>
 
 {% if run.status in ("planning", "awaiting_plan") %}
 <main class="single">
   <h1 class="question">{{ run.question }}</h1>
   {% if run.status == "planning" %}
     <p class="status-line" id="status">Planning: choosing how much research the question needs and splitting it into sub-questions.</p>
+    {{ spend_line() }}
     {{ stop_control() }}
   {% else %}
     {% if replay %}{{ replay_note() }}<fieldset class="frozen" disabled>{% endif %}
@@ -76,8 +85,8 @@
       {% set mode = options.mode if web_ok else "mine" %}
       <fieldset>
         <legend class="label">What this run may read</legend>
-        <label class="choice"><input type="radio" name="mode" value="web"{% if mode == "web" %} checked{% endif %}{% if not web_ok %} disabled{% endif %}> {% if config.mode == "demo" %}Search the demo corpus{% else %}Search the web{% if web_ok and config.mode == "live" %} <span class="meta">with {{ config.search_label }}</span>{% endif %}{% endif %}</label>
-        {% if not web_ok %}<p class="hint sub">Not available: this server has no search key. {{ config.search_problems[0] | env_vars }}</p>{% endif %}
+        <label class="choice"><input type="radio" name="mode" value="web"{% if mode == "web" %} checked{% endif %}{% if not web_ok %} disabled{% endif %}> {% if config.mode == "demo" %}{{ "Search the stand-in's invented sample" if hosted else "Search the demo corpus" }}{% else %}Search the web{% if web_ok and config.mode == "live" %} <span class="meta">with {{ config.search_label }}</span>{% endif %}{% endif %}</label>
+        {% if not web_ok %}<p class="hint sub">{% if hosted %}Not available: {{ hosted.sources_note | lower }}{% else %}Not available: this server has no search key. {{ config.search_problems[0] | env_vars }}{% endif %}</p>{% endif %}
         <div class="sub" data-mode="web"{% if mode != "web" %} hidden{% endif %}>
           <label for="allow">Only these sites</label>
           <input id="allow" type="text" autocomplete="off" spellcheck="false" placeholder="for example who.int, ons.gov.uk, gov" value="{{ options.allow | join(', ') }}">
@@ -89,9 +98,9 @@
         <div class="sub" data-mode="mine"{% if mode != "mine" %} hidden{% endif %}>
           <label for="urls">Page addresses, one per line (up to {{ max_urls }})</label>
           <textarea id="urls" rows="5" spellcheck="false" placeholder="https://en.wikipedia.org/wiki/…">{{ options.urls | join("\n") }}</textarea>
-          <p class="hint">Each page is fetched once at the start, obeying robots.txt, then stored and cited like any other page. The searchers search within these pages and nothing else, so no search key is needed.</p>
+          <p class="hint">Each page is fetched once at the start, obeying robots.txt, then stored and cited like any other page. The searchers search within these pages and nothing else, so no search key is needed.{% if hosted and hosted.kind == "key" %} This server fetches only public addresses on ports 80 and 443, at most {{ (hosted.limits.page_bytes / 1000000) | round | int }} MB and {{ hosted.limits.page_seconds | int }} seconds a page.{% elif hosted %} The stand-in reads only its invented sample: any other address is not fetched.{% endif %}</p>
           {% if config.examples %}
-          <p class="hint">The demo's own pages, to try this: {% for u in config.examples %}<code>{{ u }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. <button type="button" class="linkish" id="use-examples" data-urls="{{ config.examples | join(' ') }}">Use them</button></p>
+          <p class="hint">{% if config.mode == "demo" %}The {{ "stand-in's" if hosted else "demo's" }} own pages{% else %}The six public pages the recorded runs read{% endif %}, to try this: {% for u in config.examples %}<code>{{ u }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. <button type="button" class="linkish" id="use-examples" data-urls="{{ config.examples | join(' ') }}">Use them</button></p>
           {% endif %}
         </div>
       </fieldset>
@@ -131,16 +140,26 @@
       <p class="estimate" id="estimate" data-stand-in="true"><strong>$0.00</strong>: the scripted stand-in models cost nothing.</p>
       {% elif estimate %}
       <p class="estimate" id="estimate" data-spent="{{ estimate.spent }}" data-per="{{ estimate.per_question }}" data-per-full="{{ estimate.per_question_full }}" data-fixed="{{ estimate.fixed }}" data-fixed-full="{{ estimate.fixed_full }}" data-follow-ups="{{ estimate.follow_ups }}">
-        Estimate: about <strong data-typical>{{ estimate.typical(n_planned) | money }}</strong> for this plan, and up to <strong data-full>{{ estimate.full(n_planned) | money }}</strong> if every searcher uses its whole budget and a follow-up wave runs. Model calls only; the search provider bills separately.
+        Estimate: about <strong data-typical>{{ estimate.typical(n_planned) | money }}</strong> for this plan, and up to <strong data-full>{{ estimate.full(n_planned) | money }}</strong> if every searcher uses its whole budget and a follow-up wave runs. {% if hosted %}Model calls only, on your key; the hosted version uses no search provider.{% else %}Model calls only; the search provider bills separately.{% endif %}
       </p>
       <p class="hint">{{ estimate.basis }} Planning has cost {{ estimate.spent | money }} so far.</p>
       {% else %}
       <p class="hint">No estimate: {{ no_estimate }}</p>
       {% endif %}
       <label class="cap-label" for="cap">Spend cap, in US dollars</label>
-      <p class="money"><span aria-hidden="true">$</span><input id="cap" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="no cap"{% if options.spend_cap_usd %} value="{{ options.spend_cap_usd }}"{% endif %} aria-describedby="cap-hint"></p>
-      <p class="hint" id="cap-hint">Before each model call the run reserves the most that call could cost: its prompt and its whole output allowance. If that could take the run past the cap, it stops there, as if you had pressed Stop: it keeps what it gathered, and once the citation check has finished a round, the report with the facts that passed. The cap includes what planning has cost.</p>
+      <p class="money"><span aria-hidden="true">$</span><input id="cap" type="number" min="0.01" step="0.01" inputmode="decimal"{% if hosted and hosted.kind == "key" %} max="{{ hosted.limits.cap_max_usd }}" required placeholder="{{ hosted.limits.cap_default_usd }}"{% else %} placeholder="no cap"{% endif %}{% if options.spend_cap_usd %} value="{{ options.spend_cap_usd }}"{% endif %} aria-describedby="cap-hint"></p>
+      <p class="hint" id="cap-hint">Before each model call the run reserves the most that call could cost: its prompt and its whole output allowance. If that could take the run past the cap, it stops there, as if you had pressed Stop: it keeps what it gathered, and once the citation check has finished a round, the report with the facts that passed. The cap includes what planning has cost.{% if hosted and hosted.kind == "key" %} On the hosted version a run needs a cap, ${{ "%.2f" | format(hosted.limits.cap_default_usd) }} unless you change it, and at most ${{ "%.2f" | format(hosted.limits.cap_max_usd) }}; the money is spent on your key.{% endif %}</p>
+      {% if hosted and hosted.writer_floor %}<p class="hint" id="writer-floor">With {{ hosted.model_name }}, the writer's one call reserves up to about <strong>{{ hosted.writer_floor | money }}</strong> before it starts, so a lower cap stops the run before the report is written.</p>{% endif %}
     </section>
+
+    {% if hosted and hosted.kind == "key" %}
+    <section class="choices key-again" id="key-again" aria-labelledby="h-key" hidden>
+      <h2 id="h-key">Your key</h2>
+      <label class="cap-label" for="key">Your Anthropic API key</label>
+      <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" aria-describedby="key-again-note">
+      <p class="hint" id="key-again-note">This server does not keep your key between steps, and this tab no longer has it: paste it again to start the search. Used only for this session, sent only to Anthropic, never stored or logged.</p>
+    </section>
+    {% endif %}
 
     <p class="plan-actions">
       <button type="button" id="start">Start the search</button>
@@ -156,6 +175,7 @@
   <h1 class="question">{{ run.question }}</h1>
   <p class="status-line" id="status">{% if stop_requested %}Stopping: waiting for the calls already under way to return.{% else %}{{ run.status | replace("_", " ") | capitalize }}.{% endif %}</p>
   {% if options.spend_cap_usd %}<p class="hint">Spend cap {{ options.spend_cap_usd | money }}: the run stops before any model call that could take it past that, and keeps what it gathered.</p>{% endif %}
+  {{ spend_line() }}
   {{ stop_control() }}
   <section aria-labelledby="h-reg">
     <h2 id="h-reg">Accession register</h2>
@@ -228,10 +248,10 @@
           {% if settings.mode == "demo" %}<tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>{% endif %}
         </tbody>
       </table>
-      <form method="post"{% if not replay %} action="{{ root }}runs"{% endif %} class="again">
+      {% if not hosted %}<form method="post"{% if not replay %} action="{{ root }}runs"{% endif %} class="again">
         <input type="hidden" name="question" value="{{ run.question }}">
         <button type="submit" class="quiet"{% if not config.ready or replay %} disabled{% endif %}>Ask this question again</button>
-      </form>
+      </form>{% endif %}
       {% if replay %}{{ replay_note() }}{% endif %}
     </section>
   </article>
@@ -345,17 +365,21 @@
           <tr><th>First draft</th><td>{{ chk.first_round.supported }} of {{ chk.first_round.facts }} facts fully supported, {{ chk.first_round.partial }} partly, {{ chk.first_round.unsupported }} not</td></tr>
           <tr><th>Released</th><td>{{ released_words(chk) }}</td></tr>
           {% endif %}
-          <tr><th>Read</th><td>{{ options.describe() | replace("the web", "the demo corpus" if settings.mode == "demo" else "the web") }}{% if options.types_rule() %}; {{ options.types_rule() }}{% endif %}</td></tr>
+          <tr><th>Read</th><td>{{ options.describe() | replace("the web", ("the stand-in's invented sample" if hosted else "the demo corpus") if settings.mode == "demo" else "the web") }}{% if options.types_rule() %}; {{ options.types_rule() }}{% endif %}</td></tr>
           {% if report.copies %}<tr><th>Copies</th><td>{% set n = report.copies | sum(attribute="copies", start=[]) | length %}{{ n }} {{ "page was a copy" if n == 1 else "pages were copies" }} of another page's text; the report cites the original</td></tr>{% endif %}
           {% if source_mix %}<tr><th>Sources cited</th><td>{% for kind, n in source_mix %}{{ n }} {{ kind_names[kind] }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
           {% if pages_unread %}<tr><th>Could not read</th><td><ul class="unread">{% for p in pages_unread %}<li><span class="addr">{{ p.url }}</span> <span class="meta">{{ p.status | replace("_", " ") }}</span></li>{% endfor %}</ul></td></tr>{% endif %}
           {% if settings.mode == "demo" %}
-          <tr><th>Made with</th><td>the demo: an invented corpus and scripted models</td></tr>
+          <tr><th>Made with</th><td>{{ "the stand-in: scripted models on an invented sample, not a real model" if hosted else "the demo: an invented corpus and scripted models" }}</td></tr>
           {% elif settings.models %}
-          <tr><th>Search</th><td>{{ settings.search }}</td></tr>
+          <tr><th>Search</th><td>{{ "none: only the pages listed" if options.mine else settings.search }}</td></tr>
           <tr><th>Models</th><td>{% for role, spec in settings.models.items() %}{{ role_labels[role] | lower }} {{ spec }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
           {% endif %}
+          {% if hosted %}
+          <tr><th>Cost</th><td>{{ run.cost_usd | spend if run.cost_usd is not none else "not known" }}{% if hosted.kind == "key" %} on your key{% endif %}{% if spend %} ({{ "{:,}".format(spend.input_tokens + spend.cache_read_tokens) }} tokens in, {{ "{:,}".format(spend.output_tokens) }} out){% endif %}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | spend }}{% endfor %}</td></tr>
+          {% else %}
           <tr><th>Cost</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          {% endif %}
           {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
           {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>

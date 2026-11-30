@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}deep research · live{% endblock %}
+{% block body %}
+<main class="single hosted">
+  {% if lost %}<p class="notice" role="status" id="lost">Your earlier session has ended: it was idle for {{ idle_minutes }} minutes, you ended it, or the server restarted. Everything in it was deleted. Start again below.</p>{% endif %}
+  <h1 class="question">Research a question; every cited sentence is checked against its passage</h1>
+  <p class="lede">You give a question and the pages to read. A supervisor plans, searchers read the pages in parallel and store every passage, a writer cites the passages by number, and a separate checker reads each cited fact against its passage. What it cannot confirm is taken out and listed at the end.</p>
+
+  <form class="ask" id="ask" method="post" action="{{ root }}runs" data-max="{{ hosted.limits.question_chars }}">
+    <label for="q">Question</label>
+    <textarea id="q" name="question" rows="3" required maxlength="{{ hosted.limits.question_chars }}" placeholder="What does the evidence say about…">{{ question }}</textarea>
+    <p class="hint">You list the pages to read on the next step, after the plan. <button type="button" class="linkish" id="use-example" data-question="{{ example_question }}">Use the question of the recorded runs</button></p>
+
+    <fieldset class="key-box">
+      <legend class="label">Your Anthropic API key</legend>
+      <div class="key-row">
+        <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Your Anthropic API key" aria-describedby="key-note key-result">
+        <button type="button" class="quiet" id="check-key">Check the key</button>
+      </div>
+      <p class="hint" id="key-note">Used only for this session, sent only to Anthropic, never stored or logged. <a href="https://console.anthropic.com/" rel="noopener noreferrer">Get a key at console.anthropic.com</a>.</p>
+      <p class="key-result" id="key-result" role="status" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset class="models">
+      <legend class="label">Model</legend>
+      {% for id, (name, price_in, price_out) in models.items() %}
+      <label class="choice"><input type="radio" name="model" value="{{ id }}"{% if id == default_model %} checked{% endif %}> {{ name }} <span class="meta">${{ "%.2f" | format(price_in) }} in, ${{ "%.2f" | format(price_out) }} out per million tokens{% if id == default_model %}; the default{% endif %}</span></label>
+      {% endfor %}
+      <p class="hint">For the supervisor, the searchers and the writer; the checker is always {{ hosted.checker_name }}. Every run has a spend cap on your key, ${{ "%.2f" | format(hosted.limits.cap_default_usd) }} unless you change it on the plan: you see the estimate before the search starts and the spend while it runs, and the run stops before any call that could pass the cap.</p>
+    </fieldset>
+
+    <p class="form-error" role="alert" id="ask-error"{% if not error %} hidden{% endif %}>{{ error }}</p>
+    <div class="ask-actions">
+      <button type="submit" id="with-key">Plan the research</button>
+      <button type="submit" class="quiet" name="standin" value="1" id="standin">Try without a key</button>
+    </div>
+    <p class="hint">Without a key, the stand-in runs instead: scripted models on an invented sample of five pages, answered inside this app. It shows how the pipeline works; it is not research, and every page it makes says so.</p>
+  </form>
+
+  <section class="colophon" aria-labelledby="h-hosted">
+    <h2 id="h-hosted" class="label">How the hosted version works</h2>
+    <table class="register">
+      <tbody>
+        <tr><th>Sources</th><td>Only the pages you list on the plan, up to {{ hosted.limits.pages }}, fetched once by this server: public addresses only, robots.txt obeyed, at most {{ (hosted.limits.page_bytes / 1000000) | round | int }} MB and {{ hosted.limits.page_seconds | int }} seconds a page. It has no web search of its own.</td></tr>
+        <tr><th>Your key</th><td>Checked with Anthropic's model list, which costs nothing, then used only while your run works and dropped when it ends. You pay Anthropic for the tokens your run uses.</td></tr>
+        <tr><th>Your data</th><td>Kept in this server's memory for your session only, and deleted after {{ hosted.limits.idle_minutes }} minutes without activity, or when you end the session. Download a report to keep it.</td></tr>
+        <tr><th>Limits</th><td>{{ hosted.limits.concurrent_runs }} runs at a time on this server; {{ hosted.limits.runs_per_ip_per_hour }} runs an hour from one address; {{ hosted.limits.run_minutes }} minutes for one run; a spend cap of at most ${{ "%.2f" | format(hosted.limits.cap_max_usd) }}.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  {% if runs %}
+  <section class="history" aria-labelledby="h-history">
+    <h2 id="h-history">Your runs in this session</h2>
+    <table class="register">
+      <thead><tr><th>Question</th><th>Status</th><th class="num">Sources</th><th class="num">Cost</th><th class="num">Started (UTC)</th></tr></thead>
+      <tbody>
+      {% for r in runs %}
+        <tr>
+          <td class="q"><a href="{{ root }}runs/{{ r.id }}">{{ r.question }}</a>{% if r.mode == "demo" %} <span class="meta">· stand-in</span>{% endif %}</td>
+          <td class="status">{{ status_words.get(r.status, r.status) }}</td>
+          <td class="num">{{ r.sources }}<span class="unit"> {{ "source" if r.sources == 1 else "sources" }}</span></td>
+          <td class="num{% if r.cost_usd is none %} unknown{% endif %}">{{ r.cost_usd | spend }}</td>
+          <td class="num"><time datetime="{{ r.started_at.isoformat() }}">{{ r.started_at.strftime("%H:%M") }}</time></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

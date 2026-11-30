@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · deep research{% endblock %}
+{% block body %}
+<main class="single">
+  <h1 class="question">{{ title }}</h1>
+  <p class="notice" role="alert">{{ sentence }}</p>
+  <p><a href="{{ root }}">The home page</a></p>
+</main>
+{% endblock %}

@@ -4,3 +4,4 @@
   <li><a href="{{ root }}runs/{{ run.id }}/report.md" download>{{ "Markdown, with numbered sources" if report else "What was gathered, as Markdown" }}</a></li>
   <li><button type="button" class="linkish" data-print hidden>Print, or save as PDF</button></li>
 </ul>
+{% if hosted %}<p class="hint keep">Kept only in your session: deleted after {{ hosted.limits.idle_minutes }} minutes without activity{% if hosted.expires %} (about {{ hosted.expires }}){% endif %}. Download it to keep it.</p>{% endif %}

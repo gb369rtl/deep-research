@@ -6,6 +6,18 @@
   const status = root.dataset.status;
   const base = root.dataset.base || "/";  // the site's top: "/" in the app, a relative path in the replay
   const replay = "replay" in root.dataset;  // a static replay: nothing here talks to a server
+  // The hosted version: "key" for a run on the visitor's own key, "standin" for the stand-in.
+  const hosted = root.dataset.hosted || "";
+  const KEY = "deep-research-key";  // sessionStorage only: gone when the tab closes, never sent but in a header
+  const storedKey = () => { try { return sessionStorage.getItem(KEY) || ""; } catch { return ""; } };
+  const keepKey = (k) => { try { sessionStorage.setItem(KEY, k); } catch { /* private mode: the field keeps it */ } };
+  // A session that ended (idle, ended, or a restart) answers 410 with a sentence; say it where the visitor is looking.
+  const sessionGone = async (res, where) => {
+    if (res.status !== 410) return false;
+    const detail = (await res.json().catch(() => ({}))).detail;
+    if (where) { where.textContent = detail || "Your session has ended and its data was deleted."; where.hidden = false; }
+    return true;
+  };
 
   // ---- plan editor -------------------------------------------------------
   const plan = document.getElementById("plan");
@@ -62,6 +74,8 @@
     if (contested) contested.addEventListener("change", () => { field("against-line").hidden = !contested.checked; updateEstimate(); });
 
     const error = field("plan-error");
+    const keyAgain = field("key-again");
+    if (hosted === "key" && keyAgain && !storedKey()) keyAgain.hidden = false;
     field("start").addEventListener("click", async (e) => {
       const items = [...plan.querySelectorAll(".text")].map((t) => t.textContent.trim()).filter(Boolean);
       const mode = document.querySelector('input[name="mode"]:checked');
@@ -76,12 +90,25 @@
         against: field("against") ? field("against").value.trim() : "",
         spend_cap_usd: field("cap") && field("cap").value.trim() ? Number(field("cap").value) : null,
       };
+      const headers = { "Content-Type": "application/json" };
+      if (hosted === "key") {
+        const typed = field("key") ? field("key").value.trim() : "";
+        const key = typed || storedKey();
+        if (!key) {
+          if (keyAgain) keyAgain.hidden = false;
+          error.textContent = "Paste your Anthropic API key to start the search: this server does not keep it between steps.";
+          error.hidden = false;
+          if (field("key")) field("key").focus();
+          return;
+        }
+        if (typed) keepKey(typed);
+        headers["X-Anthropic-Key"] = key;
+      }
       e.target.disabled = true;
       error.hidden = true;
-      const res = await fetch(`${base}api/runs/${runId}/plan`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
-      if (res.ok) { location.reload(); return; }
+      const res = await fetch(`${base}api/runs/${runId}/plan`, { method: "POST", headers, body: JSON.stringify(body) });
+      if (res.ok) { await res.json().catch(() => ({})); location.reload(); return; }
+      if (await sessionGone(res, error)) return;
       const detail = (await res.json().catch(() => ({}))).detail;
       error.textContent = typeof detail === "string" ? detail : "The search could not start. Reload the page and try again.";
       error.hidden = false;
@@ -104,6 +131,7 @@
       button.disabled = true;
       button.textContent = "Stopping…";
       const res = await fetch(`${base}api/runs/${runId}/stop`, { method: "POST" });
+      if (await sessionGone(res, document.getElementById("status"))) return;
       const body = await res.json().catch(() => ({}));
       const line = document.getElementById("status");
       if (res.ok && body.status === "stopping" && line) {
@@ -155,6 +183,17 @@
       const button = document.querySelector("#stop button");
       if (button) { button.disabled = true; button.textContent = "Stopping…"; }
     });
+    // What the run has spent so far, as tokens and dollars (on the visitor's key in the hosted version).
+    const spend = document.getElementById("spend");
+    source.addEventListener("cost", (e) => {
+      const d = JSON.parse(e.data);
+      if (!spend || d.usd == null) return;
+      const usd = spend.querySelector("[data-usd]");
+      const tokens = spend.querySelector("[data-tokens]");
+      if (usd) usd.textContent = d.usd > 0 && d.usd < 0.01 ? `$${d.usd.toFixed(4)}` : `$${d.usd.toFixed(2)}`;
+      const n = (v) => Number(v || 0).toLocaleString("en-US");
+      if (tokens) tokens.textContent = `${n(d.input_tokens + d.cache_read_tokens + d.cache_write_tokens)} tokens in, ${n(d.output_tokens)} out`;
+    });
     source.addEventListener("status", () => { source.close(); location.reload(); });
   }
 
@@ -182,6 +221,14 @@
   async function passage(pid) {
     if (stored) return stored[pid] || null;
     const res = await fetch(`${base}api/passages/${pid}`);
+    if (res.status === 410) {
+      const note = document.createElement("p");
+      note.className = "hint";
+      await sessionGone(res, note);
+      margin.replaceChildren(note);
+      margin.classList.add("open");
+      return null;
+    }
     return res.ok ? res.json() : null;
   }
 
