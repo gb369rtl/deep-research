@@ -17,7 +17,7 @@ start=$(date +%s.%N)
 docker start "$name" >/dev/null
 for _ in $(seq 1 600); do curl -sf -o /dev/null "$base/healthz" && break; sleep 0.1; done
 end=$(date +%s.%N)
-echo "cold start, docker start to /healthz 200: $(echo "$end - $start" | bc) s ($(uname -m))"
+echo "cold start, docker start to /healthz 200: $(python3 -c "print(round($end - $start, 2))") s ($(uname -m))"
 curl -fsS "$base/healthz" | tee /dev/stderr | grep -q '"mode":"public"'
 echo
 
