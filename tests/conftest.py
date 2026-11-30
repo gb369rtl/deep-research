@@ -23,9 +23,16 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+# DEEP_RESEARCH_TEST_STORE=sqlite runs every test on the SQLite store (a file per test session) instead of PostgreSQL.
+SQLITE = os.environ.get("DEEP_RESEARCH_TEST_STORE", "").lower() == "sqlite"
+
+
 @pytest.fixture(scope="session")
-def pg_dsn():
-    """A throwaway PostgreSQL in Docker, or the one named in DEEP_RESEARCH_TEST_DSN."""
+def pg_dsn(tmp_path_factory):
+    """A throwaway PostgreSQL in Docker, or the one named in DEEP_RESEARCH_TEST_DSN (or a SQLite file, with DEEP_RESEARCH_TEST_STORE=sqlite)."""
+    if SQLITE:
+        yield f"sqlite:///{tmp_path_factory.mktemp('sqlite') / 'research.db'}"
+        return
     if os.environ.get("DEEP_RESEARCH_TEST_DSN"):
         yield os.environ["DEEP_RESEARCH_TEST_DSN"]
         return
@@ -60,8 +67,12 @@ def store(pg_dsn):
     """A store on a fresh schema-less database state: tables are emptied between tests."""
     import psycopg
 
-    from deep_research.store import Store
+    from deep_research.store import Store, open_store
 
+    if SQLITE:
+        s = open_store(pg_dsn)
+        s.clear()
+        return s
     s = Store(pg_dsn)
     with psycopg.connect(pg_dsn, autocommit=True) as db:
         db.execute("truncate events, claims, findings, run_pages, passages, pages, runs restart identity cascade")

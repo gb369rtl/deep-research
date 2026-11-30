@@ -18,7 +18,7 @@ from .graph import Deps, Roles, new_run_id, resume, start
 from .llm import make_llm
 from .options import RunOptions
 from .search.providers import PROVIDERS, SearchResult, make_search
-from .store import FINISHED, Store
+from .store import FINISHED, open_store
 
 DEFAULT_DSN = "postgresql://postgres:research@127.0.0.1:5432/research"
 
@@ -42,6 +42,7 @@ class MissingSearch:
 
 
 def dsn_from_env() -> str:
+    """PostgreSQL by default; `sqlite:///path/to/file.db` keeps the runs in one SQLite file instead."""
     return os.environ.get("DEEP_RESEARCH_DSN") or DEFAULT_DSN
 
 
@@ -54,7 +55,7 @@ def deps_from_env(roles: Roles | None = None) -> Deps:
         llm_for=lambda role: make_llm(by_role[role]),
         search=make_search(name) if name in PROVIDERS else MissingSearch(name),
         fetcher=Fetcher(httpx.Client(timeout=20.0, follow_redirects=True)),
-        store=Store(dsn_from_env()),
+        store=open_store(dsn_from_env()),
     )
 
 

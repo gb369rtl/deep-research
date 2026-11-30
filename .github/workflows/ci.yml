@@ -37,6 +37,22 @@ jobs:
       - name: Test
         run: uv run pytest -q
 
+  test-sqlite:
+    # The same suite on the SQLite store, which the hosted version (PUBLIC_MODE=1) uses.
+    runs-on: ubuntu-latest
+    env:
+      DEEP_RESEARCH_TEST_STORE: sqlite
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+      - name: Install
+        run: uv sync --frozen
+      - name: Test on SQLite
+        run: uv run pytest -q
+
   docker:
     runs-on: ubuntu-latest
     steps:

@@ -37,6 +37,9 @@ def _database_down(exc: Exception) -> int:
 
     from .service import dsn_from_env
 
+    if dsn_from_env().startswith("sqlite://"):
+        print(f"Cannot open the SQLite database named by DEEP_RESEARCH_DSN ({dsn_from_env()}): {exc}", file=sys.stderr)
+        return 2
     where = urlsplit(dsn_from_env())
     print(
         f"Cannot reach PostgreSQL at {where.hostname}:{where.port or 5432} (set by DEEP_RESEARCH_DSN).\n"
@@ -48,6 +51,8 @@ def _database_down(exc: Exception) -> int:
 
 
 def _run_server(make_service, host: str, port: int, banner: str) -> int:
+    import sqlite3
+
     import psycopg
     import uvicorn
 
@@ -55,7 +60,7 @@ def _run_server(make_service, host: str, port: int, banner: str) -> int:
 
     try:
         service = make_service()
-    except psycopg.OperationalError as exc:
+    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
         return _database_down(exc)
     cfg = service.config
     print(banner.format(url=f"http://{host}:{port}/"), flush=True)
@@ -84,6 +89,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_ask(args: argparse.Namespace) -> int:
+    import sqlite3
     from dataclasses import replace
 
     import psycopg
@@ -122,7 +128,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         return 2
     try:
         deps = deps_from_env(roles)
-    except psycopg.OperationalError as exc:
+    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
         return _database_down(exc)
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
     # The run always pauses at the plan, so the estimate is shown before anything is searched.
@@ -267,6 +273,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
+    import sqlite3
     from pathlib import Path
 
     import psycopg
@@ -274,11 +281,11 @@ def cmd_export(args: argparse.Namespace) -> int:
     from .pages import FINISHED, STATUS_WORDS
     from .service import dsn_from_env
     from .snapshot import export_run, write
-    from .store import Store
+    from .store import open_store
 
     try:
-        store = Store(dsn_from_env())
-    except psycopg.OperationalError as exc:
+        store = open_store(dsn_from_env())
+    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
         return _database_down(exc)
     run = store.run(args.run_id)
     if run is None:

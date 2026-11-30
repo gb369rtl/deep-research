@@ -53,7 +53,7 @@ If port 8000 or 5432 is taken, set `DEEP_RESEARCH_PORT` or `DEEP_RESEARCH_PG_POR
 #### Requirements
 
 - Python 3.14 and [uv](https://docs.astral.sh/uv/)
-- PostgreSQL 17 or later (`docker compose up -d postgres` starts PostgreSQL 19 from `compose.yaml`)
+- PostgreSQL 17 or later (`docker compose up -d postgres` starts PostgreSQL 19 from `compose.yaml`), or no database server at all: `export DEEP_RESEARCH_DSN=sqlite:///research.db` keeps the runs in a SQLite file
 - For real runs: a key for one model provider; to search the web as well, a key for one search provider
 
 ```
@@ -107,7 +107,7 @@ Settings come from the environment; keys are read only from there and never show
 | `ANTHROPIC_API_KEY` | Anthropic models (the default for every role) | none |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | OpenAI, Gemini and OpenRouter models, for roles set to them | none |
 | `DEEP_RESEARCH_SUPERVISOR`, `DEEP_RESEARCH_SEARCHER`, `DEEP_RESEARCH_WRITER`, `DEEP_RESEARCH_CHECKER` | The model for a role, as `provider:model` | below |
-| `DEEP_RESEARCH_DSN` | PostgreSQL address | `postgresql://postgres:research@127.0.0.1:5432/research` (Compose sets its own) |
+| `DEEP_RESEARCH_DSN` | PostgreSQL address, or `sqlite:///path/to/research.db` to keep the runs in one SQLite file with no PostgreSQL | `postgresql://postgres:research@127.0.0.1:5432/research` (Compose sets its own) |
 | `DEEP_RESEARCH_PORT`, `DEEP_RESEARCH_PG_PORT` | Host ports Compose publishes on 127.0.0.1 | `8000`, `5432` |
 
 | Flag (`serve`) | What it does | Default |
@@ -219,7 +219,7 @@ uv run deep-research eval consistency --n 5 --k 3 [--spend-cap 5]     # each of 
 uv run pytest
 ```
 
-PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does). The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). CI (`.github/workflows/ci.yml`) runs them, then builds the image and checks that it starts in demo mode.
+PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). CI (`.github/workflows/ci.yml`) runs them, then builds the image and checks that it starts in demo mode.
 
 ## Layout
 
@@ -234,6 +234,7 @@ src/deep_research/
   copies.py    syndicated copies: grouping and choosing the original
   costs.py     the estimate, the per-call meter and the spend cap
   store.py     PostgreSQL: runs, pages, passages, findings, claims, events
+  sqlite_store.py  the same store on SQLite: a file, or memory (one per visitor in the hosted version)
   service.py   runs in the background: start, plan, stop, and runs cut off by a restart
   config.py    what the server researches with, and what to set when a key is missing
   explain.py   failures as sentences
