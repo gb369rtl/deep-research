@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1
 # The deep-research web app. `docker compose up --build` runs it with PostgreSQL;
 # with no search or model key set it starts the demo (invented corpus, scripted models).
+#
+# With PUBLIC_MODE=1 the same image serves the hosted version on port 8000 alone:
+# visitors bring their own Anthropic key (or use the stand-in), each session lives
+# in memory and is deleted after 30 minutes idle, and no database server is needed.
+#   docker run -d -p 127.0.0.1:8001:8000 -e PUBLIC_MODE=1 --memory 600m --read-only --tmpfs /tmp deep-research:dev
+# Builds for linux/amd64 and linux/arm64 (CI builds both).
 FROM python:3.14.10-slim-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /bin/
@@ -9,7 +15,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 
