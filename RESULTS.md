@@ -55,6 +55,35 @@ The same question, the same six pages, the same models (Opus 5.5 supervisor and 
 - **Time:** 5.3 min (317 s) from the run's creation to its stop; the draft took about three of those minutes. Other work shared the machine, so the time is indicative only.
 - The report as Markdown is in [results/ff96bd1f58ee.md](results/ff96bd1f58ee.md), the run's record in [replay/data/ff96bd1f58ee.json](replay/data/ff96bd1f58ee.json), and the run page is replayed at https://gb369rtl.github.io/deep-research/runs/ff96bd1f58ee/.
 
+## A seventh real run, through the hosted version (2026-11-30)
+
+The hosted version (`PUBLIC_MODE=1`) on the Linux server below, driven through its API as a visitor's browser drives it, with the budget gate's placeholder as the "visitor's key" (the gate held the real one). Claude Haiku 5.5 in every role, the hosted default; two of the six public pages of the earlier runs (the Department of Labor's history of the minimum wage and the BLS report on minimum wage workers in 2023); the same question; a spend cap of $0.10. Run `a60fabc36ef8`.
+
+| Run | Spend cap | What happened | Facts checked | Repaired | Removed | Time | Cost |
+|---:|---:|---|---:|---:|---:|---:|---:|
+| 7 | $0.10 | The key check (the model list) passed. Judged complex and contested; 6 sub-questions plus the search for evidence against, and follow-ups from the gap check: 10 searchers, all within the two pages. Estimate before the search: about $0.05, up to $0.13. The first check round passed 28 of 30 cited facts and found 2 partly supported; after two repair rounds the report was released with 29 facts, all supported, and 1 removed. | 30 | 1 | 1 | 101 s | $0.056 |
+
+- **Cost:** $0.0565 in the budget gate's ledger, the same as the run's own meter ($0.05649): searchers $0.035, writer $0.012, checker $0.008, supervisor $0.001. The estimate's typical figure ($0.05) was close this time, unlike run 6's writer on Opus 5.5.
+- **What two pages can answer:** the report gives the nominal rates and coverage changes from 1955 to 2009 and the 2023 BLS figures, all cited to the two official pages, and lists under Not confirmed what the pages do not hold: the 1938 rate, real values, and every employment study, so "Evidence against" says nothing found argues against the main finding. That is the check working as designed on a narrow source list, not a finding about the minimum wage.
+- **The visitor-key path held:** the page said "Live: Claude Haiku 5.5 on your key", the key was held only while the run worked, the session was ended afterwards and its data deleted, and the server's log holds no key and no page address.
+- The report as Markdown is in [results/a60fabc36ef8.md](results/a60fabc36ef8.md). Its database was the session's, in memory, and is gone, as the hosted version intends; there is no replay of it.
+- Time is indicative only: other work shared the machine.
+
+## The hosted version (2026-11-30)
+
+Properties of the build after adding the SQLite store, the SSRF guard, the hosted version (`PUBLIC_MODE=1`) and the "Try it live" front door, on the Linux server below.
+
+| What | Result |
+|---|---|
+| Test suite | 180 of 180 passed on PostgreSQL 19 and 180 of 180 on SQLite (`uv run pytest`, and `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest`; Python 3.14.10); 109 before this work, 71 added (48 of them the SSRF guard, most a table of addresses and URLs; 16 the hosted version; 4 the SQLite store; 3 the front door and the pages' security policy), none of the 109 changed or removed |
+| The key never written | a fake `sk-ant-test-...` key through a whole run against a local fake of the Anthropic API, a second key refused during planning with Anthropic's message repeating the key, and a third refused at the check: none of the three appears in the logs (captured at DEBUG), standard output or error, the session's database, any response body or header, any file written under the working directory or home, or the built replay site |
+| Docker image | `deep-research:dev` from `python:3.14.10-slim-trixie` and uv 0.13.10: 552 MB on disk, the same image for self-hosting and the hosted version |
+| Cold start (amd64) | `docker start` to `/healthz` 200 with `PUBLIC_MODE=1`: 1.82, 1.50 and 1.50 s; held to 2 CPUs and 600 MB: 1.50, 1.50 and 1.49 s; read-only root: 1.46 s. Indicative only: other work shared the machine |
+| Memory (amd64) | the container held to 600 MB with a read-only root, Chromium driving whole visitor sessions against a local fake of the Anthropic API, each a stand-in run then a key run over the six public pages: idle 92.6 MiB (`docker stats`; cgroup peak 108 MiB); one session peaked at 260 MiB; two sessions' runs at once peaked at 331 MiB; after five sessions 182.8 MiB. Before setting `MALLOC_ARENA_MAX=2` and trimming after a session ends, two at once peaked at 531 MiB and stayed at 515 MiB |
+| Nothing written | with `--read-only --tmpfs /tmp` and all capabilities dropped, every session finished and `/tmp` stayed empty; the server's log held 151 lines of method, path, status and time, with no key, question or page address |
+| A visitor's journey | home, a refused key, the stand-in from question to report with a passage in the margin, a key run from question to report, ending the session: no console error or failed request at 1440 px or 390 px (the one 404 logged is the deliberate visit to an ended session's page) |
+| Limits | in the same runs, the sixth session's start was refused by the 10-runs-an-hour limit per address, as designed |
+
 ## Where things stand (2026-11-20)
 
 The build is complete and tested, but **none of the system's own numbers has been measured yet**. Each needs real model calls and a search key, and no keys have been provided. Nothing below is an estimate. (This was the state on 2026-11-20. The first real-model runs, of one question, are in the block above; the rates in this table still need the evaluation.)
@@ -137,7 +166,7 @@ Used for the build and the 2026-11-20 checks:
 - OS: Windows 11 Home; Docker Desktop with Docker Engine 29.1.3
 - Python 3.14.10; LangGraph 1.2.24; PostgreSQL 19 (`postgres:19-alpine`)
 
-Used for the 2026-11-27 and 2026-11-28 blocks:
+Used for the 2026-11-27, 2026-11-28 and 2026-11-30 blocks:
 
 - CPU: AMD EPYC 9J14 96-Core Processor, 8 cores available (cloud virtual machine)
 - Memory: 31 GB
