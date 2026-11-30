@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DRIP = 0.3  # seconds between the parts of a slow body
 
 
 def article(title: str, paragraphs: list[str], published: str = "", modified: str = "") -> bytes:
@@ -43,7 +46,10 @@ def tiny_pdf(text: str) -> bytes:
 
 
 class Site:
-    """One origin (one port) serving fixed routes: path -> (status, content type, body)."""
+    """One origin (one port) serving fixed routes: path -> (status, content type, body[, headers]).
+
+    A body that is a list is sent one item at a time, `DRIP` seconds apart (a slow server).
+    """
 
     def __init__(self, routes: dict[str, tuple[int, str, bytes]]):
         self.routes = routes
@@ -53,12 +59,22 @@ class Site:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 - the stdlib's name
                 site.hits.append(self.path)
-                status, ctype, body = site.routes.get(self.path, (404, "text/html", b"<h1>Not found</h1>"))
+                status, ctype, body, *rest = site.routes.get(self.path, (404, "text/html", b"<h1>Not found</h1>"))
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(body)))
+                for name, value in (rest[0] if rest else {}).items():
+                    self.send_header(name, value)
+                parts = body if isinstance(body, list) else [body]
+                self.send_header("Content-Length", str(sum(len(b) for b in parts)))
                 self.end_headers()
-                self.wfile.write(body)
+                for i, part in enumerate(parts):
+                    if i:
+                        time.sleep(DRIP)
+                    try:
+                        self.wfile.write(part)
+                        self.wfile.flush()
+                    except OSError:
+                        return
 
             def log_message(self, *args):
                 pass
