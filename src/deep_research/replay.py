@@ -2,6 +2,10 @@
 
     deep-research replay [--data replay/data] [--out _site]
 
+`replay/live.json` names the hosted version, `{"url": "https://..."}`, or
+`{"url": ""}` until it is deployed: the landing page puts "Try it live" first,
+or says the live version is being deployed and points to "Run it yourself".
+
 `replay/data/replays.json` lists what to show, in order, with a line and a
 note for each. A run exported with `deep-research export` (a JSON file)
 becomes its run page, its plan as approved and its Markdown export, rendered
@@ -243,7 +247,10 @@ def corpus_pages(out: Path) -> list[Path]:
             "An invented page of the deep-research demo corpus, as the demo served it to its scripted searchers; replayed: not live. "
             '<a style="color:#FCFCFC" href="../index.html">The replay</a></p>'
         )
-        written.append(write_page(out, "demo-corpus/" + corpus_name(path), html.replace("<body>", "<body>" + notice, 1)))
+        # These pages run nothing: their structured data is JSON, not script, and the notice's style is inline.
+        csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
+        html = html.replace("<head>", "<head>" + csp, 1).replace("<body>", "<body>" + notice, 1)
+        written.append(write_page(out, "demo-corpus/" + corpus_name(path), html))
     return written
 
 
@@ -265,9 +272,23 @@ def file_page(spec: dict[str, Any], data_dir: Path, out: Path) -> tuple[Entry, l
     return entry, written
 
 
-def build(data_dir: Path, out: Path) -> list[Path]:
-    """Render every replay listed in `replays.json`, the landing page and the static files into `out`."""
+def live_url(path: Path) -> str:
+    """The hosted version's address from `live.json`: "" until it is deployed. Only an https address is accepted."""
+    if not path.is_file():
+        return ""
+    url = str(json.loads(path.read_text(encoding="utf-8")).get("url") or "").strip()
+    if url and urlsplit(url).scheme != "https":
+        raise ValueError(f"{path}: the live address must start with https:// (it is {url!r}), or be empty until the app is deployed.")
+    return url
+
+
+def build(data_dir: Path, out: Path, live_file: Path | None = None) -> list[Path]:
+    """Render every replay listed in `replays.json`, the landing page and the static files into `out`.
+
+    `live_file` is `live.json` (by default the one beside `data_dir`), naming the hosted version.
+    """
     manifest = json.loads((data_dir / "replays.json").read_text(encoding="utf-8"))
+    live = live_url(live_file if live_file is not None else data_dir.parent / "live.json")
     if out.exists() and any(out.iterdir()):
         if not (out / "static" / "apparatus.css").is_file():
             raise ValueError(f"{out} is not empty and is not an earlier replay build; choose another folder for --out.")
@@ -289,7 +310,7 @@ def build(data_dir: Path, out: Path) -> list[Path]:
     who = (" and ".join(real) if real else "") + (", and the stand-in models for the demo" if any(not e.real for e in entries) else "")
     landing = LINKS | {"band": f"Recorded runs of {' and '.join(dates)}, with {who}; replayed: not live.", "about": None, "licence": None}
     html = environment(Config(mode="replay", search=""), root="./").get_template("replay_home.html").render(
-        replay=landing, entries=entries, headline=manifest.get("headline", []),
+        replay=landing, entries=entries, headline=manifest.get("headline", []), live=live, first=entries[0] if entries else None,
     )
     written.append(write_page(out, "index.html", html))
     return written

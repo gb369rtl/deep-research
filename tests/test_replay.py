@@ -145,3 +145,43 @@ def test_the_command_builds_and_refuses_to_empty_another_folder(tmp_path, capsys
     (other / "keep.txt").write_text("mine")
     assert cli.main(["replay", "--data", str(DATA), "--out", str(other)]) == 2
     assert (other / "keep.txt").read_text() == "mine"
+
+
+def front_door(site: Path) -> str:
+    html = (site / "index.html").read_text(encoding="utf-8")
+    return re.search(r'<nav class="front-door".*?</nav>', html, re.S).group(0)
+
+
+def test_the_landing_page_puts_try_it_live_first_once_deployed(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"url": "https://deep-research.example.org/"}))
+    out = tmp_path / "_site"
+    build(DATA, out, live)
+    door = front_door(out)
+    first = re.findall(r'<a class="act[^"]*" href="([^"]+)">([^<]+)</a>', door)
+    assert first[0] == ("https://deep-research.example.org/", "Try it live")
+    assert [label for _, label in first] == ["Try it live", "See a recorded run", "Run it yourself"]
+    assert "being deployed" not in door and check_site(out) == []
+
+
+def test_the_landing_page_says_the_live_version_is_being_deployed_until_it_is(tmp_path):
+    assert json.loads((DATA.parent / "live.json").read_text()) == {"url": ""}  # the committed state, until deploy
+    out = tmp_path / "_site"
+    build(DATA, out)
+    door = front_door(out)
+    first = re.findall(r'<a class="act[^"]*" href="([^"]+)">([^<]+)</a>', door)
+    assert first[0] == ("#run-it", "Live version: being deployed")  # points to Run it yourself
+    assert [label for _, label in first][1:] == ["See a recorded run", "Run it yourself"]
+    assert check_site(out) == []  # #run-it and the recorded run resolve
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"url": "http://deep-research.example.org/"}))
+    with pytest.raises(ValueError, match="https"):
+        build(DATA, tmp_path / "_other", bad)
+
+
+def test_every_page_has_a_content_security_policy_and_no_third_party_script(site):
+    for name, html in pages(site).items():
+        assert '<meta http-equiv="Content-Security-Policy"' in html, name
+        assert "script-src 'self'" in html or "default-src 'none'" in html, name
+        for src in re.findall(r'<script[^>]*\bsrc="([^"]+)"', html):
+            assert not re.match(r"(https?:)?//", src), (name, src)

@@ -378,7 +378,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
     out = Path(args.out)
     try:
-        written = build(Path(args.data), out)
+        written = build(Path(args.data), out, Path(args.live) if args.live else None)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -449,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     export.set_defaults(func=cmd_export)
     rep = sub.add_parser("replay", help="render the recorded runs in replay/data as static pages (no server, no keys)")
     rep.add_argument("--data", default="replay/data", help="the folder with replays.json and the recorded runs")
+    rep.add_argument("--live", help="live.json, naming the hosted version (default: the one beside --data)")
     rep.add_argument("--out", default="_site", help="the folder to write the site to (emptied first)")
     rep.set_defaults(func=cmd_replay)
     args = parser.parse_args(argv)

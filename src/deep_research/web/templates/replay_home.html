@@ -5,6 +5,21 @@
   <h1 class="question">A research agent whose every cited sentence is checked against its passage</h1>
   <p class="lede">You ask a question, edit the plan and choose what it may read (the web, some sites, or only pages you list). Searchers read in parallel and store every page; a writer cites stored passages by number; then a separate checker reads each cited sentence against its passage, and what it cannot confirm is taken out of the report and listed at the end, not left in.</p>
 
+  <nav class="front-door" aria-label="Ways to see it">
+    <ol>
+      <li id="live">
+        {% if live %}<a class="act" href="{{ live }}">Try it live</a>
+        <span class="what">The hosted version, running now: bring your own Anthropic API key (Claude Haiku 5.5 unless you choose another, with a $0.50 spend cap you can see and change), list the pages to read, and get the checked report; or try the stand-in without a key. Nothing you give it is kept beyond your session. The first visit may take a few seconds while the server wakes.</span>
+        {% else %}<a class="act pending" href="#run-it">Live version: being deployed</a>
+        <span class="what">The hosted version, where you bring your own Anthropic API key, is not deployed yet. Until it is, run it yourself with one command, below.</span>{% endif %}
+      </li>
+      <li><a class="act quiet" href="{{ first.href if first else '#replays' }}">See a recorded run</a>
+        <span class="what">A real run, replayed in the app's own pages: every cited fact opens its passage in the margin. <a href="#replays">All recorded runs</a>.</span></li>
+      <li><a class="act quiet" href="#run-it">Run it yourself</a>
+        <span class="what"><code>docker compose up --build</code>, with no key needed for the demo.</span></li>
+    </ol>
+  </nav>
+
   <h2 id="problem">The problem</h2>
   <p>People put their names to reports drafted by AI research tools, and the citations are where those tools fail: an audit of deep-research modes found 12.5% to 97.5% of statements unsupported by the sources cited, and 3% to 13% of research agents' citation addresses never existed. Checking each citation by hand takes about as long as the research. <a href="{{ replay.problem }}">The problem, with its sources</a>.</p>
 
