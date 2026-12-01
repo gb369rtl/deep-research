@@ -272,6 +272,11 @@ def build_server(workspace: Workspace | None = None) -> MCPServer:
 
 
 def main() -> None:
+    import logging
+
+    # The addresses your agent reads are yours: the HTTP libraries log only warnings, not every request, to the client's log.
+    for name in ("httpx", "httpcore", "trafilatura", "htmldate"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     build_server().run("stdio")
 
 
