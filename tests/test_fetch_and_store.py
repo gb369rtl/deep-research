@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import httpx
 
+from web import LONG, article
+
 from deep_research.fetch.fetcher import Fetcher
 from deep_research.fetch.passages import split_passages
 from deep_research.fetch.robots import RobotsCache
@@ -86,3 +88,36 @@ def test_saving_the_same_page_twice_keeps_one_copy(store, sites):
     one = store.save_page(page)
     two = store.save_page(page)
     assert one.id == two.id and one.passage_ids == two.passage_ids
+
+
+def test_pages_are_parsed_one_at_a_time(monkeypatch):
+    """trafilatura corrupts memory when two threads extract at once (it crashed the hosted server); the fetcher serialises it."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import trafilatura
+
+    from deep_research.fetch.fetcher import extract
+
+    inside, most = 0, 0
+    lock = threading.Lock()
+    real = trafilatura.extract
+
+    def counting(*args, **kwargs):
+        nonlocal inside, most
+        with lock:
+            inside += 1
+            most = max(most, inside)
+        time.sleep(0.02)
+        try:
+            return real(*args, **kwargs)
+        finally:
+            with lock:
+                inside -= 1
+
+    monkeypatch.setattr(trafilatura, "extract", counting)
+    body = article("Parallel", [LONG * 3])
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(lambda i: extract(f"http://x/{i}", f"http://x/{i}", "text/html", body), range(12)))
+    assert all(r.ok for r in results) and most == 1
