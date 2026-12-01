@@ -20,6 +20,20 @@
     </ol>
   </nav>
 
+  <section class="also-door" id="check-door" aria-labelledby="h-check-door">
+    <h2 id="h-check-door">Check my draft</h2>
+    <p>Already have a draft, your own or one an AI tool wrote? Paste it or upload it (Markdown, text, DOCX or PDF), and every citation in it is read against the words of the page it cites: the words that support it highlighted, figures and quotes the source does not contain, links that are dead or behind a login, and figures stated with no citation. Take the verdicts away as one HTML file that works offline, or as CSV.</p>
+    <ul class="door-acts">
+      {% if live %}<li><a class="act" href="{{ live }}check">Check my draft</a> <span class="what">On the hosted version: the word match needs no key; with your Anthropic key, Claude Haiku 5.5 judges each citation.</span></li>
+      {% else %}<li><a class="act pending" href="#run-it">Check my draft live: being deployed</a> <span class="what">Until it is, run it yourself, below.</span></li>{% endif %}
+      {% for c in checks %}<li><a class="act quiet" href="{{ c.href }}">See a recorded check</a> <span class="what">{{ c.line }} {{ c.summary }}</span></li>{% endfor %}
+    </ul>
+    <p>On your own machine, with no install beyond <a href="https://docs.astral.sh/uv/">uv</a>:</p>
+    <pre class="code"><code>uvx --from git+{{ replay.repo }} \
+    deep-research check draft.md --out check.html</code></pre>
+    <p>Set <code>ANTHROPIC_API_KEY</code> to have a model judge each citation, or add <code>--no-model</code> for the word match only.</p>
+  </section>
+
   <h2 id="problem">The problem</h2>
   <p>People put their names to reports drafted by AI research tools, and the citations are where those tools fail: an audit of deep-research modes found 12.5% to 97.5% of statements unsupported by the sources cited, and 3% to 13% of research agents' citation addresses never existed. Checking each citation by hand takes about as long as the research. <a href="{{ replay.problem }}">The problem, with its sources</a>.</p>
 

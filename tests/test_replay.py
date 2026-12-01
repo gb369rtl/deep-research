@@ -185,3 +185,40 @@ def test_every_page_has_a_content_security_policy_and_no_third_party_script(site
         assert "script-src 'self'" in html or "default-src 'none'" in html, name
         for src in re.findall(r'<script[^>]*\bsrc="([^"]+)"', html):
             assert not re.match(r"(https?:)?//", src), (name, src)
+
+
+def check_door(site: Path) -> str:
+    html = (site / "index.html").read_text(encoding="utf-8")
+    return re.search(r'<section class="also-door" id="check-door".*?</section>', html, re.S).group(0)
+
+
+def test_check_my_draft_is_a_live_entry_point_once_deployed(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"url": "https://deep-research.example.org/"}))
+    out = tmp_path / "_site"
+    build(DATA, out, live)
+    door = check_door(out)
+    assert '<a class="act" href="https://deep-research.example.org/check">Check my draft</a>' in door
+    assert "deep-research check" in door  # the command line, for a draft on your own machine
+    assert check_site(out) == []
+
+
+def test_check_my_draft_before_deploy_points_to_a_recorded_check(tmp_path):
+    out = tmp_path / "_site"
+    build(DATA, out)
+    door = check_door(out)
+    assert "being deployed" in door and 'href="checks/' in door
+    assert check_site(out) == []
+
+
+def test_a_recorded_check_replays_with_its_downloads(site):
+    pages_ = sorted((site / "checks").glob("*/index.html"))
+    assert pages_, "the replay has a recorded draft check"
+    html = pages_[0].read_text(encoding="utf-8")
+    assert "Recorded check" in html and "replayed: not live" in html and "word match" in html.lower()
+    assert 'id="check-data"' in html and 'src="../../static/check.js"' in html
+    folder = pages_[0].parent
+    for name in ("check.json", "check.csv", "check.md", "check.html"):
+        assert (folder / name).is_file(), name
+    offline = (folder / "check.html").read_text(encoding="utf-8")
+    assert "replayed: not live" in offline and "<style>" in offline

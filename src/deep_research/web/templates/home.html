@@ -8,6 +8,7 @@
     <p class="hint">A plan appears first. You can change it, and choose the sources (the web, only some sites, or only pages you list), before any searching starts. The report cites a stored passage for every fact, and a separate check reads each one.</p>
     <button type="submit"{% if not config.ready %} disabled{% endif %}>Plan the research</button>
   </form>
+  <p class="hint other-job" id="check-link">Have a draft already? <a href="{{ root }}check">Check my draft</a>: every citation in it read against the words of the source it cites.</p>
 
   {% include "_config.html" %}
 

@@ -2,6 +2,20 @@
 
 Only measured numbers go in this file. Anything not yet measured says so, with the reason.
 
+## Check my draft (2026-12-01)
+
+Properties of the build after adding Check my draft, on the Linux server below (amd64, shared with other work). No model was called: the checks below are the word match, and the judged path ran against scripted models and a local fake of the Anthropic API.
+
+| What | Result |
+|---|---|
+| Test suite | 239 of 239 passed on PostgreSQL 19 and 239 of 239 on SQLite (Python 3.14.10); 180 before this work, 59 added (16 reading drafts, 16 the check and the word match, 9 the exports, stores, service and command line, 6 the web app's routes, 8 the hosted version, 3 the front door and the recorded check, 1 the parsing lock), none of the 180 changed or removed |
+| The example draft (word match, no model) | an invented memo citing five real public pages, checked from this server: of 8 citations, 4 came out "words found" (the three that copy their sources' facts and the exact quote), 3 "partly" (a figure changed from 1.1 to 0.8 percent, "thirty times" that no source states, and a finding turned round, which the word match can see only as partly there), 1 "could not read the source" (HTTP 404); the one uncited figure was flagged. Recorded in `replay/data/check-example.json` |
+| Memory, two checks at the cap at once | the hosted container (`PUBLIC_MODE=1`) held to 600 MB with a read-only root; two visitors each checked a draft citing 30 large Wikipedia articles, at the same time (60 pages read and stored): idle 107.1 MiB (`docker stats`; cgroup 111.1 MiB), cgroup peak 446.7 MiB, 168.4 MiB after both ended. Under the 600 MB target, so the hosted cap stays at 30 sources |
+| A crash found and fixed | the first browser test of a check killed the hosted server with `malloc_consolidate(): unaligned fastbin chunk detected`. Reduced to trafilatura: four threads extracting four public pages aborted the process in 2 of 3 runs ("free(): invalid pointer", "double free or corruption"), one thread never. With page parsing behind a process-wide lock, 4 of 4 runs of 25 rounds finished clean. Downloads still overlap |
+| A visitor's journey | the hosted form, the example draft, the check followed to its result, a mark opened in the margin: no console error or failed request at 1440 px or 390 px |
+| Time per check | not measured yet (shared machine) |
+| The checker's error rate on drafts | not measured yet: needs labelled claim-and-source pairs and a model key (`eval calibrate`) |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.

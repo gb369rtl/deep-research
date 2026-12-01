@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Check my draft · deep research{% endblock %}
+{% block body %}
+<main class="single{% if hosted %} hosted{% endif %}">
+  {% if lost %}<p class="notice" role="status" id="lost">Your earlier session has ended: it was idle for {{ hosted.limits.idle_minutes }} minutes, you ended it, or the server restarted. Everything in it was deleted. Start again below.</p>{% endif %}
+  <h1 class="question">Check my draft</h1>
+  <p class="lede">Paste a draft, or upload one, with its citations: links, footnotes or a numbered reference list. Every cited page is fetched and stored, and each claim is read against the words of the source it cites. You get a verdict per citation with the source's words highlighted, a note on every source that could not be read, and the sentences that state a figure but cite nothing.</p>
+
+  <form class="ask check-form" id="check-form" method="post" action="{{ root }}checks" enctype="multipart/form-data" data-max-bytes="{{ limits.upload_bytes }}">
+    <label for="draft">Your draft</label>
+    <textarea id="draft" name="text" rows="12" maxlength="{{ limits.draft_chars }}" spellcheck="false" placeholder="The survey recorded 1,240 nesting pairs in 2025 [1].&#10;&#10;References&#10;1. https://…">{{ text }}</textarea>
+    <p class="hint">Markdown or plain text. <button type="button" class="linkish" id="use-example-draft" data-draft="{{ example_draft }}">Use an example draft</button> (an invented memo citing five real public pages, some sentences right and some wrong on purpose). Or upload a file instead:</p>
+    <p class="file-row"><input type="file" id="file" name="file" accept=".md,.markdown,.txt,.text,.docx,.pdf,text/markdown,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="file-hint"></p>
+    <p class="hint" id="file-hint">Markdown, plain text, DOCX or PDF, up to {{ (limits.upload_bytes / 1000000) | round(1) }} MB. At most {{ limits.sources }} cited sources are read and {{ limits.citations }} citations checked.{% if hosted %} Public addresses only, robots.txt obeyed, at most {{ (hosted.limits.page_bytes / 1000000) | round | int }} MB and {{ hosted.limits.page_seconds | int }} seconds a page.{% endif %}</p>
+
+    {% if hosted %}
+    <fieldset class="key-box">
+      <legend class="label">Your Anthropic API key (optional)</legend>
+      <div class="key-row">
+        <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Your Anthropic API key" aria-describedby="key-note">
+      </div>
+      <p class="hint" id="key-note">With a key, {{ hosted.checker_name }} reads each claim against its source and says whether the source supports it, and code confirms the words it quotes; it costs at most about {{ judge_bound | spend }} a citation on your key, with a spend cap of ${{ "%.2f" | format(hosted.limits.cap_default_usd) }}. Used only for this check, sent only to Anthropic, never stored or logged. <a href="https://console.anthropic.com/" rel="noopener noreferrer">Get a key at console.anthropic.com</a>.</p>
+      <p class="hint">Without a key, the check is a <strong>word match</strong>: code finds where each claim's words are in its source and says which figures or quotes are missing, but no model judges whether the source supports the claim. Every page it makes says so.</p>
+    </fieldset>
+    {% else %}
+    <p class="hint" id="judge-line">{% if judge_name %}Each citation is judged by <strong>{{ judge_name }}</strong>, the checker this server is configured with; code confirms the words it quotes.{% else %}This server has no key for a checker model, so the check is a <strong>word match</strong>: code finds where each claim's words are in its source and says which figures or quotes are missing, but no model judges whether the source supports the claim.{% endif %}</p>
+    {% endif %}
+
+    <p class="form-error" role="alert" id="check-error"{% if not error %} hidden{% endif %}>{{ error }}</p>
+    <div class="ask-actions">
+      <button type="submit" id="check-start">Check the citations</button>
+    </div>
+  </form>
+
+  <section class="colophon" aria-labelledby="h-how">
+    <h2 id="h-how" class="label">What it does</h2>
+    <table class="register">
+      <tbody>
+        <tr><th>Citations</th><td>Inline links, written-out addresses and DOIs, footnotes, and numbers in brackets or superscript resolved against the draft's reference list. A mark after a sentence's full stop belongs to that sentence.</td></tr>
+        <tr><th>Verdicts</th><td>Supported (or, with no model, words found), partly, not found in the source, could not read the source (a login, a paywall, robots.txt, a dead link), no web address, and no citation for a sentence that states a figure or reports a finding and cites nothing. Words a sentence quotes must be in the source exactly.</td></tr>
+        <tr><th>Take it away</th><td>One HTML file that works offline, with every source's words and the SHA-256 of its text; a CSV table of every citation; Markdown; JSON.</td></tr>
+        {% if hosted %}<tr><th>Your data</th><td>Kept in this server's memory for your session only, and deleted after {{ hosted.limits.idle_minutes }} minutes without activity, or when you end the session.</td></tr>{% endif %}
+        <tr><th>Not legal advice</th><td>A verdict says what the source's text says, not whether the source is right. The checker's error rate is not measured yet.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  {% if checks %}
+  <section class="history" aria-labelledby="h-checks">
+    <h2 id="h-checks">{{ "Your checks in this session" if hosted else "Earlier checks" }}</h2>
+    <table class="register">
+      <thead><tr><th>Draft</th><th>Status</th><th class="num">Citations</th><th class="num">Supported</th><th class="num">Started (UTC)</th></tr></thead>
+      <tbody>
+      {% for c in checks %}
+        <tr>
+          <td class="q"><a href="{{ root }}checks/{{ c.id }}">{{ c.title or c.name or c.id }}</a>{% if c.method == "words" %} <span class="meta">· word match</span>{% endif %}</td>
+          <td class="status">{{ c.status }}</td>
+          <td class="num">{{ c.summary.citations if c.summary else "" }}</td>
+          <td class="num">{{ c.summary.supported if c.summary else "" }}</td>
+          <td class="num"><time datetime="{{ c.created_at.isoformat() }}">{{ c.created_at.strftime("%Y-%m-%d %H:%M") }}</time></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ root }}static/check.js" defer></script>{% endblock %}

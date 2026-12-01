@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -175,6 +176,19 @@ def plan_context(service: ResearchService, run: dict[str, Any]) -> dict[str, Any
     return {}
 
 
+def check_judge(service: ResearchService):
+    """The model that judges a draft's citations on this server: its checker, when its key is set; else None (the word match)."""
+    from .config import _key_set
+
+    config = service.config
+    role = next((r for r in config.roles if r.role == "checker"), None)
+    if config.mode == "demo" or role is None or not role.provider:
+        return None, ""
+    if role.provider != "scripted" and not _key_set(role.provider, os.environ):
+        return None, ""
+    return (lambda: service.deps.llm_for("checker")), role.spec
+
+
 def create_app(service: ResearchService) -> FastAPI:
     app = FastAPI(title="deep-research", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "web" / "static"), name="static")
@@ -264,5 +278,74 @@ def create_app(service: ResearchService) -> FastAPI:
     async def stream(run_id: str, after: int = 0):
         run_or_404(run_id)
         return event_stream(service, run_id, after)
+
+    # ---- Check my draft ----------------------------------------------------------------------
+    from .drafts.check import CheckOptions
+    from .drafts.example import EXAMPLE_DRAFT
+    from .drafts.page import check_context
+    from .drafts.service import DraftChecks
+    from .drafts.web import SELF_HOSTED, draft_from, export_response, no_citations, record_json
+
+    judge, judge_name = check_judge(service)
+    checks = DraftChecks(
+        store=store, fetcher=service.deps.fetcher, judge=judge, judge_name=judge_name,
+        options=CheckOptions(max_sources=SELF_HOSTED.sources, max_citations=SELF_HOSTED.citations),
+    )
+    app.state.checks = checks
+
+    def check_page(request: Request, *, error: str = "", text: str = "", status_code: int = 200):
+        context = {"checks": store.checks(50), "limits": SELF_HOSTED, "judge_name": judge_name, "error": error, "text": text, "example_draft": EXAMPLE_DRAFT}
+        return templates.TemplateResponse(request, "check_new.html", context, status_code=status_code)
+
+    def check_or_404(check_id: str) -> dict[str, Any]:
+        record = checks.get(check_id)
+        if record is None:
+            raise HTTPException(404, f"no check {check_id}")
+        return record
+
+    async def start_check(request: Request) -> str:
+        draft, name = await draft_from(request, SELF_HOSTED)
+        no_citations(draft)
+        return checks.start(draft, name=name)
+
+    @app.get("/check", response_class=HTMLResponse)
+    def check_home(request: Request):
+        return check_page(request)
+
+    @app.post("/api/checks")
+    async def check_json(request: Request):
+        check_id = await start_check(request)
+        return {"id": check_id, "url": f"/checks/{check_id}"}
+
+    @app.post("/checks")
+    async def check_form(request: Request):
+        try:
+            check_id = await start_check(request)
+        except HTTPException as exc:
+            return check_page(request, error=str(exc.detail), status_code=exc.status_code)
+        return RedirectResponse(f"/checks/{check_id}", status_code=303)
+
+    @app.get("/checks/{check_id}", response_class=HTMLResponse)
+    def check_view(request: Request, check_id: str):
+        return templates.TemplateResponse(request, "check.html", check_context(check_or_404(check_id)))
+
+    @app.get("/api/checks/{check_id}")
+    def check_record(check_id: str):
+        return record_json(check_or_404(check_id))
+
+    @app.post("/api/checks/{check_id}/stop", status_code=202)
+    def check_stop_json(check_id: str):
+        check_or_404(check_id)
+        return {"status": checks.stop(check_id)}
+
+    @app.post("/checks/{check_id}/stop")
+    def check_stop_form(check_id: str):
+        check_or_404(check_id)
+        checks.stop(check_id)
+        return RedirectResponse(f"/checks/{check_id}", status_code=303)
+
+    @app.get("/checks/{check_id}/check.{fmt}")
+    def check_export(check_id: str, fmt: str):
+        return export_response(checks.get(check_id), fmt)
 
     return app

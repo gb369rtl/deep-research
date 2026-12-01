@@ -5,6 +5,7 @@
   {% if lost %}<p class="notice" role="status" id="lost">Your earlier session has ended: it was idle for {{ idle_minutes }} minutes, you ended it, or the server restarted. Everything in it was deleted. Start again below.</p>{% endif %}
   <h1 class="question">Research a question; every cited sentence is checked against its passage</h1>
   <p class="lede">You give a question and the pages to read. A supervisor plans, searchers read the pages in parallel and store every passage, a writer cites the passages by number, and a separate checker reads each cited fact against its passage. What it cannot confirm is taken out and listed at the end.</p>
+  <p class="other-job" id="check-entry"><a class="act quiet" href="{{ root }}check">Check my draft</a> <span class="hint">Have a draft already, yours or an AI tool's? Paste it or upload it, and every citation in it is read against the words of the source it cites. No key needed for the word match.</span></p>
 
   <form class="ask" id="ask" method="post" action="{{ root }}runs" data-max="{{ hosted.limits.question_chars }}">
     <label for="q">Question</label>

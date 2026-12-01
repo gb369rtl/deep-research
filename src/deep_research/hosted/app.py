@@ -40,7 +40,7 @@ from ..pages import configure, run_context
 from ..service import AlreadyFinished, ResearchService
 from . import keys
 from .limits import CHECKER, DEFAULT_MODEL, EXAMPLE_QUESTION, MODELS, Limits
-from .sessions import KEY, SOURCES_NOTE, STANDIN, Hosted, Refused, Session
+from .sessions import CHECK, KEY, SOURCES_NOTE, STANDIN, Hosted, Refused, Session
 
 HERE = Path(__file__).resolve().parent.parent
 COOKIE = "dr_session"
@@ -97,15 +97,20 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     configure(templates.env, home_config)
 
     # ---- every response: no key or query string in the access log, the security headers, no caching
+    upload_paths = ("/api/checks", "/checks")  # a draft, pasted or uploaded, may be larger than anything else a page sends
+
     @app.middleware("http")
     async def harden(request: Request, call_next: Callable):
         started = time.perf_counter()
         if request.method == "POST":
             length = request.headers.get("content-length")
+            cap = limits.upload_bytes + MAX_BODY if request.url.path in upload_paths else MAX_BODY
             if length is None and request.headers.get("transfer-encoding"):
                 response = JSONResponse({"detail": "Send the request with its length."}, status_code=411)
-            elif length is not None and (not length.isdigit() or int(length) > MAX_BODY):
-                response = JSONResponse({"detail": "That request is larger than this page ever sends."}, status_code=413)
+            elif length is not None and (not length.isdigit() or int(length) > cap):
+                sentence = (f"That draft is larger than this server reads: a file of at most {limits.upload_bytes / 1e6:.1f} MB."
+                            if request.url.path in upload_paths else "That request is larger than this page ever sends.")
+                response = JSONResponse({"detail": sentence}, status_code=413)
             else:
                 response = await call_next(request)
         else:
@@ -399,5 +404,120 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     def export_markdown(request: Request, run_id: str):
         _, service, run = resolve(request, run_id)
         return markdown_export(service.deps.store, run)
+
+    # ---- Check my draft: in the visitor's session, read with the guarded fetcher; judged by Haiku on their key, if they give one
+    from ..drafts.check import new_check_id
+    from ..drafts.example import EXAMPLE_DRAFT
+    from ..drafts.page import check_context
+    from ..drafts.web import DraftLimits, draft_from, export_response, judge_bound, no_citations, record_json
+
+    draft_limits = DraftLimits(upload_bytes=limits.upload_bytes, draft_chars=limits.draft_chars, sources=limits.check_sources, citations=limits.check_citations)
+
+    def check_form_page(request: Request, *, error: str = "", status: int = 200) -> HTMLResponse:
+        session, lost = session_of(request)
+        context = {
+            "config": home_config, "hosted": hosted_context(session), "lost": lost and not error, "error": error, "text": "",
+            "limits": draft_limits, "checks": session.store.checks(50) if session else [], "judge_bound": judge_bound(f"anthropic:{CHECKER}"),
+            "example_draft": EXAMPLE_DRAFT,
+        }
+        response = templates.TemplateResponse(request, "check_new.html", context, status_code=status)
+        if lost:
+            response.delete_cookie(COOKIE, path="/")
+        return response
+
+    async def start_check(request: Request, key: str | None) -> tuple[Session, str]:
+        draft, name = await draft_from(request, draft_limits)
+        no_citations(draft)
+        session, _ = session_of(request)
+        if session is not None and session.working:
+            raise Refused(409, "Your other run or check is still working. Wait for it to finish, or stop it, then start this one.")
+        if hosted.working_count() >= limits.concurrent_runs:
+            raise Refused(503, f"This server is busy: {limits.concurrent_runs} runs and checks are working, the most it takes at once. Try again in a minute.")
+        if key is not None:
+            checked_key(request, key, CHECKER)
+        ip = client_ip(request)
+        hosted.allow("runs", ip, limits.runs_per_ip_per_hour, "This address has started {n} runs and checks in the last hour, the most the hosted version allows. Try again in about {minutes} minutes.")
+        session = session or hosted.create(ip)
+        service = hosted.check_service(session)
+        check_id = new_check_id()
+        session.runs[check_id] = CHECK
+        try:
+            hosted.begin(session, check_id, key)
+        except Refused:
+            session.runs.pop(check_id, None)
+            raise
+        try:
+            service.start(draft, name=name, check_id=check_id, judged=key is not None,
+                          spend_cap_usd=limits.cap_default_usd if key is not None else None)
+        except Exception:
+            hosted.cancel(session, check_id)
+            session.runs.pop(check_id, None)
+            raise
+        return session, check_id
+
+    def resolve_check(request: Request, check_id: str) -> tuple[Session, dict[str, Any]]:
+        session, lost = session_of(request)
+        if session is None:
+            raise HTTPException(410 if lost else 404, lost_sentence() if lost else f"There is no check {check_id} in this session.")
+        record = session.checks.get(check_id) if session.runs.get(check_id) == CHECK and session.checks is not None else None
+        if record is None:
+            raise HTTPException(404, f"There is no check {check_id} in this session.")
+        return session, record
+
+    @app.get("/check", response_class=HTMLResponse)
+    def check_home(request: Request):
+        return check_form_page(request)
+
+    @app.post("/api/checks")
+    async def check_json(request: Request):
+        key = key_from(request, required=False)
+        session, check_id = await start_check(request, key)
+        response = JSONResponse({"id": check_id, "url": f"/checks/{check_id}"})
+        set_cookie(request, response, session)
+        return response
+
+    @app.post("/checks")
+    async def check_form(request: Request):
+        """Without JavaScript a check is the word match: a key travels only in a request header, which a plain form cannot send."""
+        try:
+            session, check_id = await start_check(request, None)
+        except (Refused, HTTPException) as exc:
+            sentence = exc.sentence if isinstance(exc, Refused) else str(exc.detail)
+            return check_form_page(request, error=sentence, status=exc.status if isinstance(exc, Refused) else exc.status_code)
+        response = RedirectResponse(f"/checks/{check_id}", status_code=303)
+        set_cookie(request, response, session)
+        return response
+
+    @app.get("/checks/{check_id}", response_class=HTMLResponse)
+    def check_view(request: Request, check_id: str):
+        session, record = resolve_check(request, check_id)
+        context = check_context(record)
+        judged = (record.get("data") or {}).get("method") == "model"
+        context["hosted"] = hosted_context(session) | {"kind": "check", "model_name": MODELS[CHECKER][0] if judged else None}
+        context["config"] = home_config
+        return templates.TemplateResponse(request, "check.html", context)
+
+    @app.get("/api/checks/{check_id}")
+    def check_record(request: Request, check_id: str):
+        _, record = resolve_check(request, check_id)
+        return record_json(record)
+
+    def stop_check(request: Request, check_id: str) -> str:
+        session, _ = resolve_check(request, check_id)
+        return session.checks.stop(check_id)
+
+    @app.post("/api/checks/{check_id}/stop", status_code=202)
+    def check_stop_json(request: Request, check_id: str):
+        return {"status": stop_check(request, check_id)}
+
+    @app.post("/checks/{check_id}/stop")
+    def check_stop_form(request: Request, check_id: str):
+        stop_check(request, check_id)
+        return RedirectResponse(f"/checks/{check_id}", status_code=303)
+
+    @app.get("/checks/{check_id}/check.{fmt}")
+    def check_export(request: Request, check_id: str, fmt: str):
+        _, record = resolve_check(request, check_id)
+        return export_response(record, fmt)
 
     return app

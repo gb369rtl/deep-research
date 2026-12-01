@@ -40,5 +40,12 @@
     "Every citation in both reports points to one of the six listed pages, and the source labels, set by rules rather than a model, came out as intended: the Wikipedia articles as reference, the Department of Labor and BLS pages as official.",
     "Every run with a spend cap stopped before passing it ($0.11 to $2.01 spent over five runs) and said which call it refused. The estimate before the search was low: about $0.44 (up to $0.85) for run 6, which spent $1.25, most of it ($1.04) on the writer.",
     "On 2026-11-28 a fifth run failed after 41 seconds ($0.08) when a searcher sent its findings as plain sentences; the bug is fixed, with a test that replays the crash."
+  ],
+  "checks": [
+    {
+      "file": "check-example.json",
+      "line": "The example draft the hosted form offers: an invented memo citing five real public pages, checked by the word match with no model.",
+      "note": "A recorded draft check: the memo is invented, and some of its sentences are wrong on purpose (a changed figure, a number word, a finding turned round, a page that does not exist, a figure with no citation). The pages it cites are real, read on the day shown. A word match finds where each claim's words are; it does not judge, so the finding turned round shows as only partly found: with a key, a model judges it."
+    }
   ]
 }

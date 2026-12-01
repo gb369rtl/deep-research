@@ -1,0 +1,360 @@
+{
+ "format": "deep-research draft check",
+ "version": 1,
+ "id": "cfc3c14a7929b",
+ "status": "done",
+ "started_at": "2026-12-01T17:35:34+00:00",
+ "finished_at": "2026-12-01T17:35:36+00:00",
+ "method": "words",
+ "judge": null,
+ "method_note": "Word match only: code found where the claim's words are in each source, but no model judged whether the source supports the claim. A figure the source does not contain, or a quote that is not in it, is reliable; “words found” is a strong hint, not a verdict.",
+ "draft": {
+  "title": "Memo: the US federal minimum wage (an invented example)",
+  "name": "example-memo.md",
+  "format": "markdown",
+  "chars": 1432,
+  "notes": []
+ },
+ "limits": {
+  "max_sources": 30,
+  "max_citations": 300
+ },
+ "sentences": [
+  {
+   "index": 0,
+   "block": 1,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "The 2007 amendments raised the federal minimum wage to $7.25 per hour effective July 24, 2009.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[1]",
+     "url": "https://www.dol.gov/agencies/whd/minimum-wage/history",
+     "label": "US Department of Labor, History of Changes to the Minimum Wage Law. https://www.dol.gov/agencies/whd/minimum-wage/history",
+     "source": 1,
+     "method": "words",
+     "passage_id": 41,
+     "start": 780,
+     "end": 1234,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "supported",
+     "why": "Its words were found together in one place in the source (11 of its 12 words).",
+     "share": 0.938,
+     "name": "Words found"
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "block": 1,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "In 2023, the share of hourly paid workers earning the federal minimum wage or less edged down to 1.1 percent.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[2]",
+     "url": "https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "label": "US Bureau of Labor Statistics, Characteristics of minimum wage workers, 2023. https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "source": 2,
+     "method": "words",
+     "passage_id": 16,
+     "start": 379,
+     "end": 528,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "supported",
+     "why": "Its words were found together in one place in the source (13 of its 14 words).",
+     "share": 0.938,
+     "name": "Words found"
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "block": 1,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "Workers under age 25 made up 44 percent of those paid the federal minimum wage or less.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[2]",
+     "url": "https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "label": "US Bureau of Labor Statistics, Characteristics of minimum wage workers, 2023. https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "source": 2,
+     "method": "words",
+     "passage_id": 17,
+     "start": 445,
+     "end": 592,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "supported",
+     "why": "Its words were found together in one place in the source (12 of its 12 words).",
+     "share": 1.0,
+     "name": "Words found"
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "block": 2,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "The share of hourly paid workers at or below the federal minimum fell to 0.8 percent in 2023.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[2]",
+     "url": "https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "label": "US Bureau of Labor Statistics, Characteristics of minimum wage workers, 2023. https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+     "source": 2,
+     "method": "words",
+     "passage_id": 16,
+     "start": 320,
+     "end": 528,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "partial",
+     "why": "Most of its words were found together (8 of its 11 words), but the figure 0.8 is not where the claim's other words are in the source.",
+     "share": 0.692,
+     "name": "Partly found"
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "block": 2,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "Card and Krueger found that New Jersey's minimum wage increase cut jobs at fast-food restaurants.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[3]",
+     "url": "https://en.wikipedia.org/wiki/David_Card",
+     "label": "Wikipedia, David Card. https://en.wikipedia.org/wiki/David_Card",
+     "source": 3,
+     "method": "words",
+     "passage_id": 2,
+     "start": 1171,
+     "end": 1673,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "partial",
+     "why": "Some of its words were found together (7 of its 12 words); the rest are not there.",
+     "share": 0.583,
+     "name": "Partly found"
+    }
+   ]
+  },
+  {
+   "index": 5,
+   "block": 2,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "Their result ran “contrary to widely accepted beliefs among economists”.",
+   "quotes": [
+    "contrary to widely accepted beliefs among economists"
+   ],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[3]",
+     "url": "https://en.wikipedia.org/wiki/David_Card",
+     "label": "Wikipedia, David Card. https://en.wikipedia.org/wiki/David_Card",
+     "source": 3,
+     "method": "quote",
+     "passage_id": 2,
+     "start": 1185,
+     "end": 1237,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "supported",
+     "why": "The quoted words are in the source, exactly.",
+     "share": 0.875,
+     "name": "Quote found"
+    }
+   ]
+  },
+  {
+   "index": 6,
+   "block": 2,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "Congress has raised the federal minimum wage thirty times since 1938.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[4]",
+     "url": "https://en.wikipedia.org/wiki/Minimum_wage_in_the_United_States",
+     "label": "Wikipedia, Minimum wage in the United States. https://en.wikipedia.org/wiki/Minimum_wage_in_the_United_States",
+     "source": 4,
+     "method": "words",
+     "passage_id": 49,
+     "start": 752,
+     "end": 907,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "partial",
+     "why": "Most of its words were found together (6 of its 8 words), but the figures thirty and 1938 are not where the claim's other words are in the source.",
+     "share": 0.6,
+     "name": "Partly found"
+    }
+   ]
+  },
+  {
+   "index": 7,
+   "block": 3,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "A 2024 survey of restaurant owners agrees with the memo.",
+   "quotes": [],
+   "uncited_fact": false,
+   "citations": [
+    {
+     "ref": "[5]",
+     "url": "https://en.wikipedia.org/wiki/Restaurant_owners_minimum_wage_survey_2024",
+     "label": "Restaurant owners' survey, 2024 (an address that does not exist). https://en.wikipedia.org/wiki/Restaurant_owners_minimum_wage_survey_2024",
+     "source": 5,
+     "method": "",
+     "passage_id": null,
+     "start": null,
+     "end": null,
+     "model_verdict": null,
+     "model_reason": null,
+     "verdict": "unreadable",
+     "why": "The source could not be reached (HTTP 404).",
+     "name": "Could not read the source"
+    }
+   ]
+  },
+  {
+   "index": 8,
+   "block": 3,
+   "heading": "Memo: the US federal minimum wage (an invented example)",
+   "claim": "About 80 million US workers are paid by the hour.",
+   "quotes": [],
+   "uncited_fact": true,
+   "citations": []
+  }
+ ],
+ "sources": [
+  {
+   "n": 1,
+   "url": "https://www.dol.gov/agencies/whd/minimum-wage/history",
+   "final_url": "https://www.dol.gov/agencies/whd/minimum-wage/history",
+   "status": "ok",
+   "title": "History of Changes to the Minimum Wage Law",
+   "fetched_at": "2026-12-01T17:35:35+00:00",
+   "published": null,
+   "modified": null,
+   "hash": "77767c6b13fef7b14a59fbbc254363c6098c519e1b4c0f88a324271d8e29f58f",
+   "page_id": 3,
+   "type": "official",
+   "type_name": "official or primary",
+   "type_rule": "a government or intergovernmental domain (.gov)",
+   "error": ""
+  },
+  {
+   "n": 2,
+   "url": "https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+   "final_url": "https://www.bls.gov/opub/reports/minimum-wage/2023/home.htm",
+   "status": "ok",
+   "title": "Characteristics of minimum wage workers, 2023",
+   "fetched_at": "2026-12-01T17:35:35+00:00",
+   "published": null,
+   "modified": null,
+   "hash": "3943453a6308e8f7f0432d766ad0565518115fbbc9b86fa10fe7454c5f114af3",
+   "page_id": 2,
+   "type": "official",
+   "type_name": "official or primary",
+   "type_rule": "a government or intergovernmental domain (.gov)",
+   "error": ""
+  },
+  {
+   "n": 3,
+   "url": "https://en.wikipedia.org/wiki/David_Card",
+   "final_url": "https://en.wikipedia.org/wiki/David_Card",
+   "status": "ok",
+   "title": "David Card - Wikipedia",
+   "fetched_at": "2026-12-01T17:35:35+00:00",
+   "published": "2005-07-26",
+   "modified": "2026-11-23",
+   "hash": "1a19360f2fceba672edea054c9a23e5c37aa67036737f246aaf5617050d5a686",
+   "page_id": 1,
+   "type": "reference",
+   "type_name": "reference",
+   "type_rule": "on wikipedia.org, an encyclopedia",
+   "error": ""
+  },
+  {
+   "n": 4,
+   "url": "https://en.wikipedia.org/wiki/Minimum_wage_in_the_United_States",
+   "final_url": "https://en.wikipedia.org/wiki/Minimum_wage_in_the_United_States",
+   "status": "ok",
+   "title": "Minimum wage in the United States - Wikipedia",
+   "fetched_at": "2026-12-01T17:35:36+00:00",
+   "published": "2007-05-29",
+   "modified": "2026-11-28",
+   "hash": "80b5709bc98e45b52c1c065693121fd83458d35d908516a7714505a3b5ac5cbe",
+   "page_id": 5,
+   "type": "reference",
+   "type_name": "reference",
+   "type_rule": "on wikipedia.org, an encyclopedia",
+   "error": ""
+  },
+  {
+   "n": 5,
+   "url": "https://en.wikipedia.org/wiki/Restaurant_owners_minimum_wage_survey_2024",
+   "final_url": "https://en.wikipedia.org/wiki/Restaurant_owners_minimum_wage_survey_2024",
+   "status": "unavailable",
+   "title": "",
+   "fetched_at": "2026-12-01T17:35:36+00:00",
+   "published": null,
+   "modified": null,
+   "hash": null,
+   "page_id": 4,
+   "type": null,
+   "type_name": null,
+   "type_rule": null,
+   "error": "The source could not be reached (HTTP 404)."
+  }
+ ],
+ "passages": {
+  "41": {
+   "text": "The amendments also established a youth sub minimum wage of $4.25 an hour for newly hired employees under age 20 during their first 90 consecutive calendar days after being hired by their employer; revised the tip credit provisions to allow employers to pay qualifying tipped employees no less than $2.13 per hour if they received the remainder of the statutory minimum wage in tips; set the hourly compensation test for qualifying computer related professional employees at $27.63 an hour; and amended the Portal-to-Portal Act to allow employers and employees to agree on the use of employer provided vehicles for commuting to and from work, at the beginning and end of the work day, without counting the commuting time as compensable working time if certain conditions are met.\nThe 2007 amendments increased the minimum wage to $5.85 per hour effective July 24, 2007; $6.55 per hour effective July 24, 2008; and $7.25 per hour effective July 24, 2009. A separate provision of the bill brings about phased increases to the minimum wages in the Commonwealth of Northern Mariana Islands and in American Samoa, with the goal of bringing the minimum wages in those locations up to the general federal minimum wage over a number of years.",
+   "source": 1
+  },
+  "16": {
+   "text": "An official website of the United States government\nIn 2023, 80.5 million workers age 16 and older in the United States were paid at hourly rates, representing 55.7 percent of all wage and salary workers. Among those paid by the hour, 81,000 workers earned exactly the prevailing federal minimum wage of $7.25 per hour. About 789,000 workers had wages below the federal minimum. The percentage of hourly paid workers earning the prevailing federal minimum wage or less edged down from 1.3 percent in 2022 to 1.1 percent in 2023. This remains well below the percentage of 13.4 recorded in 1979, when data were first collected on a regular basis. (See table 10.)\nThis report presents highlights and statistical tables describing workers whose earnings were at or below the federal minimum wage in 2023. The data are obtained from the Current Population Survey (CPS), a national monthly survey of approximately 60,000 eligible households conducted by the U.S. Census Bureau for the U.S. Bureau of Labor Statistics (BLS). Information on earnings is collected from one-fourth of the CPS sample each month. The CPS does not include questions on whether workers are covered by the minimum wage provisions of the federal Fair Labor Standards Act (FLSA) or by state or local minimum wage laws.",
+   "source": 2
+  },
+  "17": {
+   "text": "The estimates of workers paid at or below the federal minimum wage are based solely on the hourly wage they report, which does not include overtime pay, tips, or commissions. For more information, see the technical notes section, including a description of the source of the data and an explanation of the concepts and definitions used in this report.\nThe following are highlights from the 2023 data:\nAge. Minimum wage workers tend to be young. Although workers under age 25 represented one-fifth of hourly paid workers, they made up 44 percent of those paid the federal minimum wage or less. Among employed teenagers (ages 16 to 19) paid by the hour, 3 percent earned the minimum wage or less, compared with just under 1 percent of workers age 25 and older. (See tables 1 and 7.)\nSex. Among workers who were paid hourly rates in 2023, about 2 percent of women and 1 percent of men had wages at or below the prevailing federal minimum. (See table 1.)\nRace and Hispanic or Latino ethnicity. The percentage of hourly paid workers with wages at or below the federal minimum differed little among the major race and ethnicity groups. Among White, Black, Asian, and Hispanic workers, about 1 percent earned the federal minimum wage or less.",
+   "source": 2
+  },
+  "2": {
+   "text": "Ross Collegiate Vocational Institute, in which he attended from 1970 to 1975.[8] Card was originally pursuing a degree in physics, before switching to economics during his undergraduate studies.[9] He then earned his Bachelor of Arts degree from Queen's University in 1978 and his Ph.D. degree in economics in 1983 from Princeton University, after completing a doctoral dissertation titled \"Indexation in long term labor contracts\" under the supervision of Orley Ashenfelter.[10][11]\nCard began his career at the University of Chicago Graduate School of Business, where he was assistant professor of Business Economics from 1982 to 1983.[12] He was on the faculty at Princeton from 1983 to 1997, before moving to the University of California, Berkeley. He then served as a visiting professor at Columbia University[12] 1990 to 1991. From 1988 to 1992, Card was Associate Editor of the Journal of Labor Economics, and from 1993 to 1997, he was co-editor of Econometrica. From 2002 to 2005, he was co-editor of The American Economic Review.[12]\nIn the early 1990s, Card received much attention for his finding, together with his then Princeton University colleague Alan B. Krueger that, contrary to widely accepted beliefs among economists, the minimum wage increase in New Jersey did not result in job reduction of fast food companies in that state.[13][14][5] While the methodology (see difference in differences) and its claim have been disputed (see minimum wage for discussion), later studies of minimum wage increases have tended to confirm Card and Krueger's findings,[15] and many economists, including Joseph Stiglitz and Paul Krugman,[16] accept these findings.[17]\nDavid Card has also made contributions to research on immigration,[18] education,[19] job training and inequality.",
+   "source": 3
+  },
+  "49": {
+   "text": "The Supreme Court upheld the Fair Labor Standards Act in United States v. Darby Lumber Co. (1941), holding that Congress had the power under the Commerce Clause to regulate employment conditions.[49]\nThe 1938 minimum wage law only applied to \"employees engaged in interstate commerce or in the production of goods for interstate commerce,\" but in amendments in 1961 and 1966, the federal minimum wage was extended (with slightly different rates) to employees in large retail and service enterprises, local transportation and construction, state and local government employees, as well as other smaller expansions; a grandfather clause in 1990 drew most employees into the purview of federal minimum wage policy, which by then set the wage at $3.80.[8]\nThe federal minimum wage in the United States has been $7.25 per hour since July 2009, the last time Congress raised it.[8] Some types of labor are exempt. Employers may pay tipped labor a minimum of $2.13 per hour, as long as the hourly wage plus tip income equals at least the minimum wage. Persons under the age of 20 may be paid $4.25 an hour for the first 90 calendar days of employment (sometimes known as a youth, teen, or training wage) unless a higher state minimum exists.[50] The 2009 increase was the last of three steps of the Fair Minimum Wage Act of 2007, which increased the wage from $5.15 per hour in 2007 to $7.25 per hour in 2009.",
+   "source": 4
+  }
+ },
+ "summary": {
+  "sentences": 9,
+  "cited_sentences": 8,
+  "citations": 8,
+  "supported": 4,
+  "partial": 3,
+  "not_found": 0,
+  "unreadable": 1,
+  "no_address": 0,
+  "not_checked": 0,
+  "no_citation": 1,
+  "sources": 5,
+  "sources_read": 4
+ }
+}
