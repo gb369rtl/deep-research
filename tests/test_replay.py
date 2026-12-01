@@ -222,3 +222,12 @@ def test_a_recorded_check_replays_with_its_downloads(site):
         assert (folder / name).is_file(), name
     offline = (folder / "check.html").read_text(encoding="utf-8")
     assert "replayed: not live" in offline and "<style>" in offline
+
+
+def test_the_landing_page_shows_how_to_use_it_with_your_own_ai_tool(site):
+    html = (site / "index.html").read_text(encoding="utf-8")
+    door = re.search(r'<section class="also-door" id="own-tool".*?</section>', html, re.S).group(0)
+    assert "/plugin marketplace add gb369rtl/deep-research" in door and "/plugin install deep-research@deep-research" in door
+    assert "deep-research-mcp" in door and "[mcp_servers.deep-research]" in door and '"mcpServers"' in door
+    assert "store_page" in door and "check_claim" in door and "no API key" in door
+    assert 'href="https://github.com/gb369rtl/deep-research#use-it-with-your-own-ai-tool"' in door

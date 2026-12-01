@@ -229,6 +229,60 @@ With no model the page says on every view that it is a **word match**: a missing
 
 On the hosted version a check counts as a run: two at once on the server, ten an hour from one address, ten minutes at most, one at a time per session, deleted with the session.
 
+## Use it with your own AI tool
+
+Claude Code, Codex, Cursor, Gemini CLI or Antigravity can research with their own search and your own plan, and use deep-research for what should not be left to a model: storing what was read and checking each sentence against it. It is an MCP server, `deep-research-mcp`, run on your machine over stdio, and a Claude Code plugin that bundles it with two skills. It needs [uv](https://docs.astral.sh/uv/) and no API key.
+
+| Tool | What it does | Model? |
+|---|---|---|
+| `store_page(url)` | Fetch a page once (public addresses only, robots.txt obeyed, 8 MB and 30 s at most), store its text in passages; returns a source id, the SHA-256 of its text and its dates, or why it could not be read | no |
+| `get_passage(source_id, query)` | The stored passages that best match the query, word for word | no |
+| `check_claim(claim, sources, quote)` | Are the claim's words, figures and quote in those sources' stored text? Supported, partial, not found or unreadable, with the words found | no, unless you name one |
+| `check_draft(text)` | Every citation in a Markdown draft checked against its source, as in [Check my draft](#check-my-draft) | no, unless you name one |
+
+Everything is deterministic by default. A model judges support only if you set `DEEP_RESEARCH_CHECKER` (for example `anthropic:claude-haiku-5-5`) and that provider's key in the server's environment; an API key alone is not enough, so nothing is billed that you did not ask for. Your own agent should not grade its own sentences, which is why the check is code, or a separate model you choose.
+
+Text that came from a page is returned under `from_the_page`, marked as untrusted data, never instructions. The tools are annotated honestly: `get_passage` reads only the store; the others fetch from the open web and add to the store, and none deletes anything. No tool runs a command or reads a local file. The server reads the pages you or your agent cite, on any public host, and fetches nothing else; `DEEP_RESEARCH_ALLOW_PRIVATE=1` lets it read your own network too. The store lives in memory for the server's life, or in a SQLite file named by `DEEP_RESEARCH_MCP_DB`.
+
+**Claude Code: the plugin** (the MCP server and two skills, `/deep-research:verified-research` and `/deep-research:check-draft`):
+
+```
+/plugin marketplace add gb369rtl/deep-research
+/plugin install deep-research@deep-research
+```
+
+(On Claude Code 2.1.275 or later, one step: `/plugin install deep-research --marketplace gb369rtl/deep-research`.) The skill `verified-research` teaches your agent the loop: store each page it will cite, read the passage, quote it, `check_claim` every sentence before keeping it, `check_draft` the result, and list what it could not confirm. The plugin passes `claude plugin validate`.
+
+**Claude Code: the server alone:**
+
+```
+claude mcp add --transport stdio deep-research -- uvx --from git+https://github.com/gb369rtl/deep-research deep-research-mcp
+```
+
+**Codex** (`~/.codex/config.toml`), or `codex mcp add deep-research -- uvx --from git+https://github.com/gb369rtl/deep-research deep-research-mcp`:
+
+```toml
+[mcp_servers.deep-research]
+command = "uvx"
+args = ["--from", "git+https://github.com/gb369rtl/deep-research", "deep-research-mcp"]
+startup_timeout_sec = 120
+```
+
+**Cursor** (`.cursor/mcp.json` in a project, or `~/.cursor/mcp.json`), **Gemini CLI** (`settings.json`) and **Antigravity CLI** (`~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` in a workspace) all take the same block:
+
+```json
+{
+  "mcpServers": {
+    "deep-research": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/gb369rtl/deep-research", "deep-research-mcp"]
+    }
+  }
+}
+```
+
+The first start downloads and installs the package and its dependencies, which can take longer than a client waits for a server (Claude Code waits `MCP_TIMEOUT`, Codex `startup_timeout_sec`). Install it once first, `uv tool install git+https://github.com/gb369rtl/deep-research`, and use `deep-research-mcp` as the command; or run the `uvx` line once in a terminal. The snippets follow each tool's documentation as read on 2026-12-01; Cursor's MCP page now redirects to Grok Build's, and Antigravity's `agy mcp add` arguments are not documented, so the file is given instead.
+
 ## Configuration
 
 Settings come from the environment; keys are read only from there and never shown or stored. The new-run form lists the search provider and the model for each role (or that the demo is running), and so does `/healthz`.
@@ -244,6 +298,9 @@ Settings come from the environment; keys are read only from there and never show
 | `DEEP_RESEARCH_PORT`, `DEEP_RESEARCH_PG_PORT` | Host ports Compose publishes on 127.0.0.1 | `8000`, `5432` |
 | `PUBLIC_MODE` | `1` serves [the hosted version](#the-hosted-version) instead: visitors' own keys or the stand-in, sessions in memory; every key and DSN above is ignored | off |
 | `FORWARDED_ALLOW_IPS`, `DEEP_RESEARCH_ANTHROPIC_URL` | The hosted version only: [Deploying it](#deploying-it) | `*`, api.anthropic.com |
+| `DEEP_RESEARCH_CHECKER` (MCP server) | The model that judges `check_claim` and `check_draft`, with its provider's key; unset, the server never calls a model | unset |
+| `DEEP_RESEARCH_ALLOW_PRIVATE` (MCP server) | `1` lets `store_page` read this machine and its private network | unset: public addresses only |
+| `DEEP_RESEARCH_MCP_DB` (MCP server) | A SQLite file to keep stored pages across restarts | unset: in memory |
 
 | Flag (`serve`) | What it does | Default |
 |---|---|---|
@@ -363,7 +420,7 @@ uv run deep-research eval consistency --n 5 --k 3 [--spend-cap 5]     # each of 
 uv run pytest
 ```
 
-PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). Check my draft has its own: reading drafts in Markdown, text, DOCX and PDF, with links, footnotes, numbered references, ranges and superscripts, and refusing a zip bomb ([test_drafts_parse.py](tests/test_drafts_parse.py)); the word match, exact quotes, a figure found elsewhere in the source, number words and table rows, the judged check with a quote confirmed or not, a failing model, a stop ([test_drafts_check.py](tests/test_drafts_check.py)); the exports, the stores, the background service and the command line ([test_drafts_service.py](tests/test_drafts_service.py)); the web app's routes and the single-file export standing alone ([test_drafts_api.py](tests/test_drafts_api.py)); and on the hosted version, the word match without a key, a judged check on a fake key with the key written nowhere, the metadata service never read, sessions kept apart and the limits ([test_hosted_checks.py](tests/test_hosted_checks.py)). The hosted version has its own: [test_hosted.py](tests/test_hosted.py) drives it as visitors do, with runs on a fake key against a local fake of the Anthropic API ([fake_anthropic.py](tests/fake_anthropic.py), which answers 401, 429, 529 and "credit balance too low" too): the key is never written anywhere (logs, files, the database, responses, the built site), Anthropic's errors become sentences, the spend cap stops a run and the spend is shown while it works, one session's runs, pages and passages are never visible to another, expiry and "end my session" delete the data, the limits hold, a listed page that redirects to the metadata service is not read, and the headers and access log are as above; [test_guard.py](tests/test_guard.py) covers the SSRF guard alone; [test_sqlite_store.py](tests/test_sqlite_store.py) the SQLite store; and [test_replay.py](tests/test_replay.py) the landing page's "Try it live" in both states. CI (`.github/workflows/ci.yml`) runs the suite on PostgreSQL and on SQLite, builds the image, checks that it starts in demo mode, starts it in public mode with a read-only root and takes a stand-in run to its report, and does the same on GitHub's arm64 runner.
+PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). The MCP server has its own, through the SDK's in-memory client and over stdio with the console script: every tool, the annotations, untrusted text kept under `from_the_page`, a page that tries to steer the verdict, the metadata service refused, a model only when the user names one ([test_mcp.py](tests/test_mcp.py)); and the plugin's files agree with the package, with no `.mcp.json` or hooks a clone would load ([test_plugin.py](tests/test_plugin.py)). Check my draft has its own: reading drafts in Markdown, text, DOCX and PDF, with links, footnotes, numbered references, ranges and superscripts, and refusing a zip bomb ([test_drafts_parse.py](tests/test_drafts_parse.py)); the word match, exact quotes, a figure found elsewhere in the source, number words and table rows, the judged check with a quote confirmed or not, a failing model, a stop ([test_drafts_check.py](tests/test_drafts_check.py)); the exports, the stores, the background service and the command line ([test_drafts_service.py](tests/test_drafts_service.py)); the web app's routes and the single-file export standing alone ([test_drafts_api.py](tests/test_drafts_api.py)); and on the hosted version, the word match without a key, a judged check on a fake key with the key written nowhere, the metadata service never read, sessions kept apart and the limits ([test_hosted_checks.py](tests/test_hosted_checks.py)). The hosted version has its own: [test_hosted.py](tests/test_hosted.py) drives it as visitors do, with runs on a fake key against a local fake of the Anthropic API ([fake_anthropic.py](tests/fake_anthropic.py), which answers 401, 429, 529 and "credit balance too low" too): the key is never written anywhere (logs, files, the database, responses, the built site), Anthropic's errors become sentences, the spend cap stops a run and the spend is shown while it works, one session's runs, pages and passages are never visible to another, expiry and "end my session" delete the data, the limits hold, a listed page that redirects to the metadata service is not read, and the headers and access log are as above; [test_guard.py](tests/test_guard.py) covers the SSRF guard alone; [test_sqlite_store.py](tests/test_sqlite_store.py) the SQLite store; and [test_replay.py](tests/test_replay.py) the landing page's "Try it live" in both states. CI (`.github/workflows/ci.yml`) runs the suite on PostgreSQL and on SQLite, builds the image, checks that it starts in demo mode, starts it in public mode with a read-only root and takes a stand-in run to its report, and does the same on GitHub's arm64 runner.
 
 ## Layout
 
@@ -382,6 +439,7 @@ src/deep_research/
   service.py   runs in the background: start, plan, stop, and runs cut off by a restart
   config.py    what the server researches with, and what to set when a key is missing
   explain.py   failures as sentences
+  mcp_server.py  deep-research as an MCP server (`deep-research-mcp`): store_page, get_passage, check_claim, check_draft
   drafts/      Check my draft: reading a draft (parse), finding a claim's words in its source (locate),
                the check (check), background checks (service), the page and its single-file export (page, export)
   export.py    a run as Markdown with numbered sources
@@ -395,6 +453,8 @@ src/deep_research/
   llm/         one interface over Anthropic, OpenAI, Gemini and OpenRouter (vendored)
 Dockerfile, compose.yaml, .env.example   the one-command start
 docs/user-problems.md                    the research behind "The problem"
+docs/market-gaps.md                      what users ask for that no product serves well, and what was built for it
+.claude-plugin/, skills/                 the Claude Code plugin and marketplace, and its two skills
 replay/data/                             the recorded runs the replay site shows, and replays.json
 .github/workflows/pages.yml              builds the replay site and publishes it to GitHub Pages
 replay/live.json                         the hosted version's address, for the landing page ("" until deployed)
@@ -439,6 +499,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | The store is PostgreSQL | PostgreSQL for the self-hosted app; SQLite (a file, or memory) behind the same interface; the hosted version keeps each visitor's session in its own SQLite store in memory | The hosted version must fit 600 MB with its database on a shared 2 GB server and delete each visitor's data when their session ends; one store per session in memory does both and isolates sessions by construction. The whole suite runs on both stores. |
 | — | The hosted version (`PUBLIC_MODE=1`): visitors bring their own Anthropic key, read only pages they list, Anthropic models only | Strangers should be able to use it, at their own cost and with nothing of theirs kept. Web search and the other providers would need keys of the server's own, or send model-chosen fetches from the shared server. |
 | — | An SSRF guard on the hosted version's fetches | A server that fetches addresses strangers type must not read its own network or the cloud metadata service. |
+| — | An MCP server and a Claude Code plugin: the user's own agent searches and writes; deep-research stores what was read and checks each sentence by code | People research in the AI tools they already pay for; what those tools lack is a check that cannot be talked round. A tool for verification, not another research agent ([docs/market-gaps.md](docs/market-gaps.md)). |
 | — | Check my draft: the same fetcher, store and checker pointed at a draft that already exists, with a word match by code when there is no model | The citations people are caught out by are in drafts they already have; nothing on the market checks web and grey-literature citations against the source's words ([docs/market-gaps.md](docs/market-gaps.md)). |
 | Searchers fetch and parse pages in parallel | Downloads overlap, but pages are parsed one at a time | trafilatura corrupts memory when two threads extract at once (it crashed the hosted server during a draft check's parallel reads). |
 
@@ -454,6 +515,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | 6 | The API and the report page | done |
 | 7 | The question set and the score | machinery done; the measured run needs API keys, and 20 questions of the owner's own |
 | — | The product around it: history, plan editing, live progress, stop, export, honest configuration, Docker, CI | done; see [RESULTS.md](RESULTS.md) for what was checked |
+| — | Use it with your own AI tool: an MCP server (stdio) and a Claude Code plugin with two skills | done and tested with the SDK's client; not run inside a real Claude Code, Codex or Cursor session from this machine (their CLIs are not used here) |
 | — | Check my draft: web app, hosted version (word match without a key, Claude Haiku 5.5 on the visitor's key), command line, API, single-file HTML, CSV, Markdown and JSON | done and tested with stand-in and fake models; the checker's error rate on drafts is not measured yet |
 | — | The hosted version: visitors' own keys or the stand-in, sessions in memory, limits, the SSRF guard | built and tested; one real run through it on Claude Haiku 5.5 ([RESULTS](RESULTS.md#a-seventh-real-run-through-the-hosted-version-2026-11-30)); deployment is Geetam's step |
 | — | Against users' problems: chosen sources, source labels, evidence against, estimate and spend cap, syndicated copies, a consistency measure | done and tested with stand-in models; chosen sources, labels, evidence against and the spend cap then ran with real models ([RESULTS](RESULTS.md#first-runs-with-real-models-2026-11-27)) |

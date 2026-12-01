@@ -224,7 +224,7 @@ def check_draft(
                 log.warning("the model check failed: %s", type(exc).__name__)
                 cite["why"] = f"The model check failed ({type(exc).__name__}), so this is a word match. " + cite["why"]
                 return
-            _combine(cite, found, v, closest)
+            combine(cite, found, v, closest)
 
         with ThreadPoolExecutor(max_workers=max(1, options.workers)) as pool:
             for _ in pool.map(judge, jobs):
@@ -258,7 +258,7 @@ def check_draft(
     return result
 
 
-def _combine(cite: dict[str, Any], found: Located, v: Any, closest: dict[int, str]) -> None:
+def combine(cite: dict[str, Any], found: Located, v: Any, closest: dict[int, str]) -> None:
     """The model's judgement, held to what code can confirm."""
     cite["model_verdict"], cite["model_reason"] = v.verdict, v.reason
     if found.quoted and any(not q["found"] for q in found.quotes):

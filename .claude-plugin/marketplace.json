@@ -1,0 +1,15 @@
+{
+  "name": "deep-research",
+  "description": "deep-research's plugin: research with verified citations, and a cite-check for drafts.",
+  "owner": {
+    "name": "gb369rtl",
+    "url": "https://github.com/gb369rtl"
+  },
+  "plugins": [
+    {
+      "name": "deep-research",
+      "source": "./",
+      "description": "Research with verified citations: every claim checked against the stored words of its source, and a cite-check for drafts you already have."
+    }
+  ]
+}
