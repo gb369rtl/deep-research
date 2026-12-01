@@ -22,6 +22,11 @@ class Limits:
     cap_default_usd: float = 0.50
     cap_max_usd: float = 5.00
     sweep_seconds: float = 15.0  # how often idle sessions and over-long runs are looked for
+    # Check my draft: a check counts as a run (places, per-address limit, time limit, spend cap on a key).
+    check_sources: int = 30  # cited addresses one check reads
+    check_citations: int = 200  # claim-and-source pairs one check reads
+    draft_chars: int = 200_000  # pasted draft
+    upload_bytes: int = 3_000_000  # an uploaded draft (Markdown, text, DOCX or PDF)
 
     @property
     def run_minutes(self) -> int:

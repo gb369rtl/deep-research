@@ -108,11 +108,19 @@ create table if not exists events (
     at      text not null
 );
 create index if not exists events_run on events (run_id, seq);
+create table if not exists checks (
+    id          text primary key,
+    name        text,
+    status      text not null,
+    data        text,
+    created_at  text not null,
+    updated_at  text not null
+);
 """
 
-TABLES = ("events", "claims", "findings", "run_pages", "passages", "pages", "runs")
+TABLES = ("checks", "events", "claims", "findings", "run_pages", "passages", "pages", "runs")
 _JSON = {"plan", "settings", "report", "usage", "options", "data", "passage_ids"}
-_TIMES = {"started_at", "finished_at", "fetched_at", "at"}
+_TIMES = {"started_at", "finished_at", "fetched_at", "at", "created_at", "updated_at"}
 _CHUNK = 500  # ids per `in (...)` query
 
 
@@ -402,3 +410,24 @@ class SqliteStore:
 
     def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         return self._all("select * from events where run_id = ? and seq > ? order by seq", (run_id, after))
+
+    # draft checks ("Check my draft") ---------------------------------------
+    def save_check(self, check_id: str, status: str, data: dict[str, Any], *, name: str = "") -> None:
+        stamp = now()
+        self._exec(
+            """
+            insert into checks (id, name, status, data, created_at, updated_at) values (?, ?, ?, ?, ?, ?)
+            on conflict (id) do update set status = excluded.status, data = excluded.data, updated_at = excluded.updated_at
+            """,
+            (check_id, name, status, json.dumps(data, default=str), stamp, stamp),
+        )
+
+    def check(self, check_id: str) -> dict[str, Any] | None:
+        return self._one("select * from checks where id = ?", (check_id,))
+
+    def checks(self, limit: int = 100) -> list[dict[str, Any]]:
+        out = []
+        for r in self._all("select id, name, status, created_at, data from checks order by created_at desc limit ?", (limit,)):
+            data = r.pop("data") or {}
+            out.append({**r, "summary": data.get("summary"), "title": (data.get("draft") or {}).get("title"), "method": data.get("method")})
+        return out

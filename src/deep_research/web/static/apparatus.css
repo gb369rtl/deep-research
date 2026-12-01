@@ -302,3 +302,56 @@ fieldset.frozen .outline .text { cursor: default; }
   .hosted-foot { padding: 20px 20px 40px; }
 }
 @media print { .hosted-foot, .keep, .spend { display: none !important; } }
+
+/* Check my draft: the draft re-set with a mark per citation (the source's number and a verdict sign), a tally,
+   and the verdicts as a register. Greyscale like the rest; the oxblood accent marks what failed, and every sign has words. */
+.check-form .file-row { margin: 4px 0 0; }
+.check-form input[type="file"] { font: 400 14px/20px var(--sans); max-width: 100%; }
+.check-form #judge-line { margin-top: 16px; }
+.sigla.verdict button { color: var(--ink); }
+.sigla.verdict .v { font-weight: 600; margin-left: 1px; }
+.sigla.v-not_found button, .sigla.v-partial button { color: var(--sigla); }
+.sigla.v-unreadable button, .sigla.v-no_address button, .sigla.v-not_checked button { color: var(--ink-2); }
+.sigla.v-uncited span { font: 600 10px/1 var(--sans); color: var(--sigla); vertical-align: super; margin-left: 3px; letter-spacing: 0.02em; }
+.s.uncited { text-decoration: underline dotted 1px var(--sigla); text-underline-offset: 4px; }
+.method-note { font: 400 14px/22px var(--sans); color: var(--ink-2); border-left: 2px solid var(--rule); padding-left: 12px; }
+.method-note.words { color: var(--ink); border-left-color: var(--sigla); }
+.tally th { font-weight: 500; color: var(--ink); border-bottom-color: var(--hair); padding-left: 0; }
+.tally td { text-align: right; }
+.tally .v, .cites .v { display: inline-block; width: 1.1em; font-weight: 600; }
+.tally .t-not_found .v, .tally .t-partial .v, .tally .t-uncited .v, .cites .v-not_found .v, .cites .v-partial .v, .cites .v-uncited .v { color: var(--sigla); }
+.cites { font-size: 13px; }
+.cites td { padding-top: 7px; padding-bottom: 7px; height: auto; }
+.cites .linkish { text-align: left; font: 400 14px/21px var(--serif); }
+.cites .words { display: block; color: var(--ink-2); font: 400 13px/20px var(--serif); margin-top: 3px; }
+.cites .vname { display: block; font-weight: 600; white-space: nowrap; }
+.cites .why { display: block; color: var(--ink-2); line-height: 19px; }
+.passage .why { margin: 4px 0 10px; }
+.passage .verdict { margin: 0; }
+.passage .verdict.v-not_found, .passage .verdict.v-partial { color: var(--sigla); }
+.passage .label { margin: 12px 0 6px; }
+.hash code { font-size: 11px; overflow-wrap: anywhere; }
+.export-band { background: var(--ink-2); }
+@media (max-width: 640px) {
+  .cites thead { display: none; }
+  .cites tr { display: grid; grid-template-columns: 2rem 1fr 2rem; padding: 8px 0; border-bottom: 1px solid var(--hair); }
+  .cites td { border: 0; padding: 0 4px; }
+  .cites td:nth-child(4) { grid-column: 2 / 4; padding-top: 6px; }
+  .cites .vname { white-space: normal; }
+}
+@media print { .sigla.verdict button { color: var(--ink); } .method-note { border-left: 0; padding: 0; } }
+.other-job { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin: 0 0 28px; padding: 12px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.other-job .act { display: inline-block; font: 500 14px/20px var(--sans); text-decoration: none; color: var(--ink); border: 1px solid var(--rule); padding: 8px 14px; border-radius: 2px; white-space: nowrap; }
+.other-job .hint { margin: 0; flex: 1 1 20rem; }
+p.hint.other-job { display: block; border: 0; padding: 0; margin: 16px 0 0; }
+.also-door { margin: 8px 0 0; }
+.also-door h2 { margin-top: 36px; }
+.door-acts { list-style: none; padding: 0; margin: 16px 0; border-top: 1px solid var(--hair); }
+.door-acts li { display: grid; grid-template-columns: 15rem 1fr; gap: 6px 20px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--hair); margin: 0; max-width: none; }
+.landing .door-acts li + li { margin-top: 0; }
+.door-acts .act { display: inline-block; font: 500 14px/20px var(--sans); text-decoration: none; text-align: center; color: var(--page); background: var(--ink); border: 1px solid var(--ink); padding: 9px 16px; border-radius: 2px; }
+.door-acts .act.quiet, .door-acts .act.pending { background: transparent; color: var(--ink); border-color: var(--rule); }
+.door-acts .what { color: var(--ink-2); font-size: 14px; line-height: 22px; }
+@media (max-width: 640px) { .door-acts li { grid-template-columns: 1fr; } .door-acts .act { display: block; } }
+.landing ul.door-acts { padding-left: 0; }
+.sources li, .cites td, .passage .src, .passage .meta { overflow-wrap: anywhere; }

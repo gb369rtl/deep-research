@@ -6,6 +6,8 @@ Try it live: being deployed. The hosted version, where you bring your own Anthro
 
 A research agent that answers a question with a written report in which every sentence of findings cites a passage that was actually fetched and stored, and a separate check reads each sentence against that passage before the report is released. Anything the check cannot confirm is taken out and listed at the end, not left in. You ask in the browser, edit the plan and choose what it may read (the web, only some sites, or only pages you list) before any searching starts, see what it should cost and cap what it may spend, watch the searchers read, stop the run if you want, and take the finished report away as Markdown with numbered sources or as a PDF. Every source is labelled by type beside its citation, and a contested question gets a section for the evidence against.
 
+It also works the other way round: **[Check my draft](#check-my-draft)** takes a draft you already have (yours, or one from ChatGPT, Gemini or Perplexity), in Markdown, text, DOCX or PDF, fetches every page it cites and reads each claim against the words of its source.
+
 <p><img src="docs/report.png" alt="A finished report: contents on the left; the text with numbered citations, each followed by its source type (official, paper, news); an Evidence against section; and the cited passage open in the margin with its source type and the checked words highlighted" width="74%"> <img src="docs/report-phone.png" alt="The same report on a phone, with the passage open as a sheet at the bottom" width="22%"></p>
 
 The design this was built from is in [DESIGN.md](DESIGN.md). Where the build departs from it, the reason is under [Departures from the design](#departures-from-the-design). Measured numbers are in [RESULTS.md](RESULTS.md).
@@ -133,6 +135,7 @@ Constants in [hosted/limits.py](src/deep_research/hosted/limits.py); the home pa
 | Runs per address per hour | 10; key checks 30 |
 | One run's time | 10 minutes, then it stops as if Stop were pressed, and says why |
 | Pages per run | 8, each at most 4 MB and 20 seconds |
+| Check my draft | 30 cited sources and 200 citations a check; a pasted draft of 200,000 characters or a file of 3 MB; a check counts as a run in every limit above |
 | Spend cap | $0.50 by default, $5 at most; one run per session at a time |
 | Question, sub-question, request | 600 characters, 400 characters, 64 KB |
 | Session | deleted after 30 minutes without a request; 200 sessions at once |
@@ -185,6 +188,47 @@ uv run python tests/fake_anthropic.py --port 9100 &
 PUBLIC_MODE=1 DEEP_RESEARCH_ANTHROPIC_URL=http://127.0.0.1:9100 uv run deep-research serve --port 8001
 ```
 
+## Check my draft
+
+<img src="docs/check.png" alt="A checked draft: the tally of verdicts on the left, the draft re-set with a mark after each citation giving the source's number and a verdict sign, and the citation-by-citation table with the words found in each source" width="74%"> <img src="docs/check-phone.png" alt="The same check on a phone" width="22%">
+
+Paste a draft or upload one, and every citation in it is read against the words of the page it cites. Nothing on the market does this for web and grey-literature sources: reference checkers test whether a cited work exists, and support checkers cover scholarly papers or legal records ([docs/market-gaps.md](docs/market-gaps.md)). It is the job behind the court cases and refunds over AI-written reports in [The problem](#the-problem).
+
+**What counts as a citation.** Inline links (`[the survey](https://...)`), addresses and DOIs written out, footnotes (`[^1]` with `[^1]: ... https://...`), and numbers in brackets or superscript (`[1]`, `[2, 3]`, `[1-3]`, `<sup>2</sup>`, `²`) resolved against the draft's reference list. A mark after a sentence's full stop belongs to that sentence. DOCX hyperlinks, footnotes and endnotes are read too (with the standard library, capped in what a file may unpack to); a PDF is read without its layout, so only addresses written out in its text are found.
+
+**What happens.** Every cited address is fetched once and stored with its passages, the SHA-256 of its text and its fetch time. Then, for each claim and each source it cites:
+
+1. **Code finds the claim's words in the source** ([drafts/locate.py](src/deep_research/drafts/locate.py)), with no model. Words the sentence puts in quotation marks must be in the source exactly (case, spacing, quote and dash styles aside; an ellipsis may skip words). Otherwise each sentence and line of the source, alone or with the next, is scored by the share of the claim's words it holds, figures counting double and number words read as figures. The best is the "closest words", highlighted. Every figure in the claim must be in those words: a figure the source does not contain, or one it holds only somewhere else (in a table, say), is reported by name.
+2. **A model judges, if you give it one.** The checker that checks the research runs (Claude Haiku 5.5 by default) reads the claim against the source's three closest passages and answers supported, partial or unsupported, with the words it rests on. Code confirms those words are in the passage: a "supported" whose quote is not there is reported as partly supported. A quote the draft makes that is not in the source is reported whatever the model says.
+
+| Verdict | Meaning |
+|---|---|
+| Supported (or, with no model, **words found**) | The source states it; or its words and figures were found together in one place |
+| Partly | The source states some of it, or a figure is missing from where its other words are |
+| Not found / not supported | The source does not state it, or the quoted words are not in it |
+| Could not read the source | A login, a paywall, robots.txt, a dead link, no readable text, or not a public address (kept apart from "not supported") |
+| No web address, Not checked | The reference has no address; or over the limits, or the check was stopped |
+| No citation | A sentence that states a figure or reports a finding ("according to", "a study found") and cites nothing: a rule on its words, a guide rather than a verdict |
+
+With no model the page says on every view that it is a **word match**: a missing figure or quote is reliable, "words found" is a strong hint, and a finding turned round ("did not cut jobs" cited for "cut jobs") shows only as partly found. The checker's own error rate is not measured yet, and a verdict says what the source's text says, not whether the source is right; it is not legal advice.
+
+**Where.**
+
+- **Web app and hosted version:** "Check my draft" on the home page, or `/check`. Paste, upload, or take the example draft (an invented memo citing five real public pages, some sentences wrong on purpose). The page follows the reads, then shows the draft with a mark after each citation (the source's number and a verdict sign), the citation-by-citation table and the sources with their hashes; choosing a mark opens the source's words in the margin. On the hosted version the word match needs no key; with your Anthropic key, Claude Haiku 5.5 judges each citation at most about $0.0011 a citation, under the same $0.50 spend cap as a run.
+- **Command line:** `deep-research check draft.md` prints the verdicts as Markdown; `--out check.html|.csv|.json|.md` writes a file; `--no-model` asks for the word match; `--strict` exits 1 unless every citation is supported and every figure cited (for CI). It reads public addresses only, unless you add `--allow-private`. With no install: `uvx --from git+https://github.com/gb369rtl/deep-research deep-research check draft.md`.
+- **API:** `POST /api/checks` with `{"text": "..."}` or a multipart `file`, then `GET /api/checks/{id}` until its `status` is `done`; `POST /api/checks/{id}/stop`. On the hosted version, send `X-Anthropic-Key` to have it judged.
+
+**Take it away.** One HTML file that opens offline and shows every verdict with the source's words and the SHA-256 of the text they were read from, its stylesheet and script inside, with a Content-Security-Policy that lets only those two run; a CSV table with one row per citation (formulas defused); Markdown; and the JSON result, which the page itself is rendered from.
+
+| Limit | Self-hosted | Hosted |
+|---|---:|---:|
+| Cited sources read | 30 | 30 |
+| Citations checked | 300 | 200 |
+| Pasted text | 400,000 characters | 200,000 characters |
+| Uploaded file | 10 MB | 3 MB |
+
+On the hosted version a check counts as a run: two at once on the server, ten an hour from one address, ten minutes at most, one at a time per session, deleted with the session.
+
 ## Configuration
 
 Settings come from the environment; keys are read only from there and never shown or stored. The new-run form lists the search provider and the model for each role (or that the demo is running), and so does `/healthz`.
@@ -206,6 +250,15 @@ Settings come from the environment; keys are read only from there and never show
 | `--host`, `--port` | Where the web app listens | `127.0.0.1`, `8000` |
 | `--supervisor`, `--searcher`, `--writer`, `--checker` | The model for a role, as `provider:model`; wins over the variables above | below |
 | `--demo-without-keys` | Start the demo instead when no search or model key is set (the Docker image does this) | off |
+
+| Flag (`check`) | What it does |
+|---|---|
+| `--out FILE` | Write the result; the format follows the suffix: `.html` (one file, works offline), `.csv`, `.json` or `.md` (default: Markdown on standard output) |
+| `--no-model` | The word match only: no model judges whether a source supports its claim |
+| `--checker provider:model` | The model that judges each citation (default `DEEP_RESEARCH_CHECKER`, else `anthropic:claude-haiku-5-5`) |
+| `--max-sources N` | Read at most this many cited addresses (30) |
+| `--allow-private` | Also read addresses on this machine or its private network (refused by default) |
+| `--strict` | Exit 1 unless every citation is supported and every figure cited |
 
 | Flag (`ask`) | What it does |
 |---|---|
@@ -310,7 +363,7 @@ uv run deep-research eval consistency --n 5 --k 3 [--spend-cap 5]     # each of 
 uv run pytest
 ```
 
-PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). The hosted version has its own: [test_hosted.py](tests/test_hosted.py) drives it as visitors do, with runs on a fake key against a local fake of the Anthropic API ([fake_anthropic.py](tests/fake_anthropic.py), which answers 401, 429, 529 and "credit balance too low" too): the key is never written anywhere (logs, files, the database, responses, the built site), Anthropic's errors become sentences, the spend cap stops a run and the spend is shown while it works, one session's runs, pages and passages are never visible to another, expiry and "end my session" delete the data, the limits hold, a listed page that redirects to the metadata service is not read, and the headers and access log are as above; [test_guard.py](tests/test_guard.py) covers the SSRF guard alone; [test_sqlite_store.py](tests/test_sqlite_store.py) the SQLite store; and [test_replay.py](tests/test_replay.py) the landing page's "Try it live" in both states. CI (`.github/workflows/ci.yml`) runs the suite on PostgreSQL and on SQLite, builds the image, checks that it starts in demo mode, starts it in public mode with a read-only root and takes a stand-in run to its report, and does the same on GitHub's arm64 runner.
+PostgreSQL runs in a throwaway Docker container (or set `DEEP_RESEARCH_TEST_DSN`, as CI does); `DEEP_RESEARCH_TEST_STORE=sqlite uv run pytest` runs the same suite on the SQLite store instead, and CI runs both. The tests use a local web of test sites and scripted models, and cover: robots.txt rules and errors, extraction and dates, PDFs, login walls and paywalls; findings tied to passages and a page that tries to steer the searcher; citations resolving to stored passages; five searchers running at once; planted false sentences caught and removed; the API from question to report; the measurement code; and the product around it: the history, stopping a run (and runs cut off by a restart), a stop or the spend cap during checking or repair releasing the checked report and never an unchecked rewrite ([test_stopped_report.py](tests/test_stopped_report.py)), the Markdown export and print stylesheet, missing keys named as variables, `/healthz`, and failures shown as sentences. They also cover the work against the problems above: site lists and "only pages I list" with no search key at all ([test_sources.py](tests/test_sources.py)), source labels and type preferences ([test_labels.py](tests/test_labels.py)), the evidence-against search and section ([test_against.py](tests/test_against.py)), the estimate and the spend cap with stand-in models priced as Claude Opus 5.5 and Haiku 5.5 ([test_costs.py](tests/test_costs.py)), syndicated copies ([test_copies.py](tests/test_copies.py)) and the consistency step ([test_consistency.py](tests/test_consistency.py)). And they cover the replay: a run exported as JSON renders, from the file alone, the same page and margin the app serves ([test_snapshot.py](tests/test_snapshot.py)); the replay site builds from the committed data with every link and asset resolving, no absolute path, the label on every page and the licence where Wikipedia is quoted ([test_replay.py](tests/test_replay.py)); and a searcher that sends its findings as plain strings no longer crashes the run ([test_malformed.py](tests/test_malformed.py)). Check my draft has its own: reading drafts in Markdown, text, DOCX and PDF, with links, footnotes, numbered references, ranges and superscripts, and refusing a zip bomb ([test_drafts_parse.py](tests/test_drafts_parse.py)); the word match, exact quotes, a figure found elsewhere in the source, number words and table rows, the judged check with a quote confirmed or not, a failing model, a stop ([test_drafts_check.py](tests/test_drafts_check.py)); the exports, the stores, the background service and the command line ([test_drafts_service.py](tests/test_drafts_service.py)); the web app's routes and the single-file export standing alone ([test_drafts_api.py](tests/test_drafts_api.py)); and on the hosted version, the word match without a key, a judged check on a fake key with the key written nowhere, the metadata service never read, sessions kept apart and the limits ([test_hosted_checks.py](tests/test_hosted_checks.py)). The hosted version has its own: [test_hosted.py](tests/test_hosted.py) drives it as visitors do, with runs on a fake key against a local fake of the Anthropic API ([fake_anthropic.py](tests/fake_anthropic.py), which answers 401, 429, 529 and "credit balance too low" too): the key is never written anywhere (logs, files, the database, responses, the built site), Anthropic's errors become sentences, the spend cap stops a run and the spend is shown while it works, one session's runs, pages and passages are never visible to another, expiry and "end my session" delete the data, the limits hold, a listed page that redirects to the metadata service is not read, and the headers and access log are as above; [test_guard.py](tests/test_guard.py) covers the SSRF guard alone; [test_sqlite_store.py](tests/test_sqlite_store.py) the SQLite store; and [test_replay.py](tests/test_replay.py) the landing page's "Try it live" in both states. CI (`.github/workflows/ci.yml`) runs the suite on PostgreSQL and on SQLite, builds the image, checks that it starts in demo mode, starts it in public mode with a read-only root and takes a stand-in run to its report, and does the same on GitHub's arm64 runner.
 
 ## Layout
 
@@ -329,6 +382,8 @@ src/deep_research/
   service.py   runs in the background: start, plan, stop, and runs cut off by a restart
   config.py    what the server researches with, and what to set when a key is missing
   explain.py   failures as sentences
+  drafts/      Check my draft: reading a draft (parse), finding a claim's words in its source (locate),
+               the check (check), background checks (service), the page and its single-file export (page, export)
   export.py    a run as Markdown with numbered sources
   snapshot.py  a run as JSON, and a read-only store over such files
   replay.py    the replay site: static pages of recorded runs, and its link checker
@@ -384,6 +439,8 @@ The design was reviewed against the state of the field in November 2026 before t
 | The store is PostgreSQL | PostgreSQL for the self-hosted app; SQLite (a file, or memory) behind the same interface; the hosted version keeps each visitor's session in its own SQLite store in memory | The hosted version must fit 600 MB with its database on a shared 2 GB server and delete each visitor's data when their session ends; one store per session in memory does both and isolates sessions by construction. The whole suite runs on both stores. |
 | — | The hosted version (`PUBLIC_MODE=1`): visitors bring their own Anthropic key, read only pages they list, Anthropic models only | Strangers should be able to use it, at their own cost and with nothing of theirs kept. Web search and the other providers would need keys of the server's own, or send model-chosen fetches from the shared server. |
 | — | An SSRF guard on the hosted version's fetches | A server that fetches addresses strangers type must not read its own network or the cloud metadata service. |
+| — | Check my draft: the same fetcher, store and checker pointed at a draft that already exists, with a word match by code when there is no model | The citations people are caught out by are in drafts they already have; nothing on the market checks web and grey-literature citations against the source's words ([docs/market-gaps.md](docs/market-gaps.md)). |
+| Searchers fetch and parse pages in parallel | Downloads overlap, but pages are parsed one at a time | trafilatura corrupts memory when two threads extract at once (it crashed the hosted server during a draft check's parallel reads). |
 
 ## Status
 
@@ -397,6 +454,7 @@ The design was reviewed against the state of the field in November 2026 before t
 | 6 | The API and the report page | done |
 | 7 | The question set and the score | machinery done; the measured run needs API keys, and 20 questions of the owner's own |
 | — | The product around it: history, plan editing, live progress, stop, export, honest configuration, Docker, CI | done; see [RESULTS.md](RESULTS.md) for what was checked |
+| — | Check my draft: web app, hosted version (word match without a key, Claude Haiku 5.5 on the visitor's key), command line, API, single-file HTML, CSV, Markdown and JSON | done and tested with stand-in and fake models; the checker's error rate on drafts is not measured yet |
 | — | The hosted version: visitors' own keys or the stand-in, sessions in memory, limits, the SSRF guard | built and tested; one real run through it on Claude Haiku 5.5 ([RESULTS](RESULTS.md#a-seventh-real-run-through-the-hosted-version-2026-11-30)); deployment is Geetam's step |
 | — | Against users' problems: chosen sources, source labels, evidence against, estimate and spend cap, syndicated copies, a consistency measure | done and tested with stand-in models; chosen sources, labels, evidence against and the spend cap then ran with real models ([RESULTS](RESULTS.md#first-runs-with-real-models-2026-11-27)) |
 

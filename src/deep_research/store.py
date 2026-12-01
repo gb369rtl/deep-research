@@ -98,6 +98,14 @@ create table if not exists events (
     data    jsonb,
     at      timestamptz not null default now()
 );
+create table if not exists checks (
+    id          text primary key,
+    name        text,
+    status      text not null,
+    data        jsonb,
+    created_at  timestamptz not null default now(),
+    updated_at  timestamptz not null default now()
+);
 """
 
 
@@ -346,6 +354,30 @@ class Store:
     def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         with self._conn() as db:
             return db.execute("select * from events where run_id = %s and seq > %s order by seq", (run_id, after)).fetchall()
+
+    # draft checks ("Check my draft") ---------------------------------------
+    def save_check(self, check_id: str, status: str, data: dict[str, Any], *, name: str = "") -> None:
+        with self._conn() as db:
+            db.execute(
+                """
+                insert into checks (id, name, status, data) values (%s, %s, %s, %s)
+                on conflict (id) do update set status = excluded.status, data = excluded.data, updated_at = now()
+                """,
+                (check_id, name, status, json.dumps(data, default=str)),
+            )
+
+    def check(self, check_id: str) -> dict[str, Any] | None:
+        with self._conn() as db:
+            return db.execute("select * from checks where id = %s", (check_id,)).fetchone()
+
+    def checks(self, limit: int = 100) -> list[dict[str, Any]]:
+        """The newest draft checks first, with their summaries (not their whole results)."""
+        with self._conn() as db:
+            return db.execute(
+                "select id, name, status, created_at, data->'summary' as summary, data->'draft'->>'title' as title, data->>'method' as method "
+                "from checks order by created_at desc limit %s",
+                (limit,),
+            ).fetchall()
 
 
 def utcnow() -> datetime:

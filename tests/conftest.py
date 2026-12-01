@@ -75,7 +75,7 @@ def store(pg_dsn):
         return s
     s = Store(pg_dsn)
     with psycopg.connect(pg_dsn, autocommit=True) as db:
-        db.execute("truncate events, claims, findings, run_pages, passages, pages, runs restart identity cascade")
+        db.execute("truncate checks, events, claims, findings, run_pages, passages, pages, runs restart identity cascade")
     return s
 
 

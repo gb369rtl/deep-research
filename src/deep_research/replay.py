@@ -272,6 +272,32 @@ def file_page(spec: dict[str, Any], data_dir: Path, out: Path) -> tuple[Entry, l
     return entry, written
 
 
+def check_pages(data: dict[str, Any], spec: dict[str, Any], out: Path) -> tuple[dict[str, Any], list[Path]]:
+    """A recorded draft check: its page, rendered by the app's own template, and the four downloads beside it."""
+    from .drafts.export import summary_line, to_csv, to_json, to_markdown
+    from .drafts.page import check_context, standalone_html
+
+    if data.get("format") != "deep-research draft check":
+        raise ValueError(f"{spec['file']} is not a draft check exported as JSON.")
+    check_id = data["id"]
+    date = data["started_at"][:10]
+    who = f"judged by {data['judge']}" if data["method"] == "model" else "word match (no model)"
+    band_text = f"Recorded check, {date}, {who}; replayed: not live."
+    rel = f"checks/{check_id}/index.html"
+    record = {"id": check_id, "status": data["status"], "data": data, "name": data["draft"].get("name", "")}
+    replay = LINKS | {"band": band_text, "about": about(spec.get("note", "")), "passages": {}, "licence": licence_note([s["url"] for s in data["sources"]])}
+    html = environment(Config(mode="replay", search=""), root=_root(rel)).get_template("check.html").render(check_context(record) | {"replay": replay})
+    written = [write_page(out, rel, html)]
+    folder = f"checks/{check_id}/"
+    written.append(write_page(out, folder + "check.json", to_json(data)))
+    written.append(write_page(out, folder + "check.csv", to_csv(data)))
+    written.append(write_page(out, folder + "check.md", to_markdown(data)))
+    written.append(write_page(out, folder + "check.html", standalone_html(data, band=band_text + " A single file: it works offline.")))
+    entry = {"href": f"checks/{check_id}/", "title": data["draft"]["title"], "date": date, "who": who, "line": spec.get("line", ""),
+             "summary": summary_line(data["summary"])}
+    return entry, written
+
+
 def live_url(path: Path) -> str:
     """The hosted version's address from `live.json`: "" until it is deployed. Only an https address is accepted."""
     if not path.is_file():
@@ -293,7 +319,7 @@ def build(data_dir: Path, out: Path, live_file: Path | None = None) -> list[Path
         if not (out / "static" / "apparatus.css").is_file():
             raise ValueError(f"{out} is not empty and is not an earlier replay build; choose another folder for --out.")
         shutil.rmtree(out)
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
     shutil.copytree(STATIC, out / "static")
     entries, written = [], []
     for spec in manifest["replays"]:
@@ -303,6 +329,11 @@ def build(data_dir: Path, out: Path, live_file: Path | None = None) -> list[Path
             entry, pages = file_page(spec, data_dir, out)
         entries.append(entry)
         written += pages
+    checks = []
+    for spec in manifest.get("checks", []):
+        entry, pages = check_pages(json.loads((data_dir / spec["file"]).read_text(encoding="utf-8")), spec, out)
+        checks.append(entry)
+        written += pages
     # Real-model recordings first, then the stand-in; each group in the order the manifest gives.
     entries.sort(key=lambda e: not e.real)
     dates = sorted({e.date for e in entries})
@@ -310,7 +341,7 @@ def build(data_dir: Path, out: Path, live_file: Path | None = None) -> list[Path
     who = (" and ".join(real) if real else "") + (", and the stand-in models for the demo" if any(not e.real for e in entries) else "")
     landing = LINKS | {"band": f"Recorded runs of {' and '.join(dates)}, with {who}; replayed: not live.", "about": None, "licence": None}
     html = environment(Config(mode="replay", search=""), root="./").get_template("replay_home.html").render(
-        replay=landing, entries=entries, headline=manifest.get("headline", []), live=live, first=entries[0] if entries else None,
+        replay=landing, entries=entries, headline=manifest.get("headline", []), live=live, first=entries[0] if entries else None, checks=checks,
     )
     written.append(write_page(out, "index.html", html))
     return written

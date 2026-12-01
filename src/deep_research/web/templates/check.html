@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Citation check: {{ title }} · deep research{% endblock %}
+{% block body %}
+<div id="check" data-check="{{ id }}" data-status="{{ status }}" data-base="{{ root }}"{% if standalone %} data-standalone{% endif %}{% if hosted %} data-hosted{% endif %}>
+{% if not finished %}
+<main class="single wide">
+  <h1 class="question">Checking: {{ title }}</h1>
+  {% set p = check.progress or {} %}
+  <p class="status-line" id="status" role="status" aria-live="polite">{{ stage_words.get(p.stage, "Starting") }}{% if p.total %}: {{ p.done }} of {{ p.total }}{% endif %}.</p>
+  <p class="hint">{% if check.method == "model" %}Each citation is read against its source by {{ check.judge }}, and code confirms the words it quotes.{% else %}A word match: code finds where each claim's words are in its source; no model judges.{% endif %} The page updates as it goes.</p>
+  <form class="stop" id="stop" method="post" action="{{ root }}checks/{{ id }}/stop">
+    <button type="submit" class="quiet">Stop the check</button>
+    <span class="hint">Sources already read are kept, and what was checked is shown.</span>
+  </form>
+  <section aria-labelledby="h-read">
+    <h2 id="h-read">Sources read</h2>
+    <table class="register" id="read">
+      <thead><tr><th>Address</th><th>Status</th></tr></thead>
+      <tbody>{% for r in check.read or [] %}<tr><td class="addr">{{ r.url }}</td><td>{{ (r.status or "") | replace("_", " ") }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+</main>
+
+{% elif status == "failed" %}
+<main class="single">
+  <h1 class="question">The check failed</h1>
+  <p>{{ check.error or "The check failed on this server." }}</p>
+  <p><a href="{{ root }}check">Check another draft</a></p>
+</main>
+
+{% else %}
+{% macro cite_mark(s, c, i) -%}
+<sup class="sigla verdict v-{{ c.verdict }}"><button type="button" data-cite="{{ s.index }}.{{ i }}" aria-label="Citation {{ c.ref if c.ref not in ('link', 'address') else '' }} to source {{ c.source or 'none' }}: {{ c.name }}">{{ c.source or "–" }}<span class="v" aria-hidden="true">{{ short[c.verdict] }}</span></button></sup>
+{%- endmacro %}
+<div class="edition">
+  <nav class="outline-col" aria-label="Contents">
+    <p class="label">Draft</p>
+    <p class="restated">{{ title }}</p>
+    <p class="label">Verdicts</p>
+    <table class="register tally">
+      <tbody>
+        {% for key, words in tally %}<tr class="t-{{ key }}"><th scope="row"><span class="v" aria-hidden="true">{{ short[key] }}</span> {{ words }}</th><td class="num">{{ summary[key] }}</td></tr>{% endfor %}
+        <tr class="t-uncited"><th scope="row"><span class="v" aria-hidden="true">!</span> No citation</th><td class="num">{{ summary.no_citation }}</td></tr>
+      </tbody>
+    </table>
+    <p class="label">Contents</p>
+    <ol class="toc">
+      <li><a href="#draft">The draft, marked</a></li>
+      <li><a href="#citations">Citation by citation</a></li>
+      <li><a href="#sources">Sources</a></li>
+      <li><a href="#receipt">How this was checked</a></li>
+    </ol>
+    {% if not standalone %}
+    <p class="label">Export</p>
+    <ul class="export">
+      <li><a href="{{ root }}checks/{{ id }}/check.html" download>One HTML file (works offline)</a></li>
+      <li><a href="{{ root }}checks/{{ id }}/check.csv" download>CSV, one row per citation</a></li>
+      <li><a href="{{ root }}checks/{{ id }}/check.md" download>Markdown</a></li>
+      <li><a href="{{ root }}checks/{{ id }}/check.json" download>JSON</a></li>
+    </ul>
+    {% if hosted %}<p class="hint keep">Kept only in your session: deleted after {{ hosted.limits.idle_minutes }} minutes without activity. Download it to keep it.</p>{% endif %}
+    {% endif %}
+  </nav>
+
+  <article class="text">
+    <h1>Citation check: {{ title }}</h1>
+    <p class="method-note{% if check.method != 'model' %} words{% endif %}">{{ check.method_note }}</p>
+    {% if status == "stopped" %}<div class="ending" id="ending"><p><strong>{% if check.stopped_by == "cap" %}Stopped at your spend cap.{% elif check.stopped_by == "time" %}Stopped at the time limit.{% else %}Stopped before it finished.{% endif %}</strong> Citations it did not reach are marked “Not checked”; the model check, where it stopped, left the word match in place, and says so.</p></div>{% endif %}
+
+    <section id="draft" aria-labelledby="h-draft">
+      <h2 id="h-draft">The draft, marked</h2>
+      <p class="hint">Each mark is the number of the source a citation points to, with its verdict: ✓ supported or found, ≈ partly, ✕ not found or not supported, ? could not read the source, – no web address, … not checked. Choose a mark to read the source's words in the margin. Keys [ and ] step through them.</p>
+      {% for b in blocks %}
+      {% if b.heading %}<h3>{{ b.heading }}</h3>{% endif %}
+      <p>
+        {%- for s in b.sentences -%}
+        {%- set parts = s.claim.rsplit(" ", 1) -%}
+        <span class="s{% if s.uncited_fact %} uncited{% endif %}" id="s-{{ s.index }}">{% if parts | length > 1 %}{{ parts[0] }} {% endif %}<span class="tie">{{ parts[-1] }}{% for c in s.citations %}{{ cite_mark(s, c, loop.index0) }}{% endfor %}{% if s.uncited_fact %}<sup class="sigla verdict v-uncited"><span title="It states a figure or reports a finding, and cites nothing">no citation</span></sup>{% endif %}</span></span>
+        {% endfor -%}
+      </p>
+      {% endfor %}
+    </section>
+
+    <section id="citations" aria-labelledby="h-cites">
+      <h2 id="h-cites">Citation by citation</h2>
+      <table class="register cites">
+        <thead><tr><th scope="col" class="num">#</th><th scope="col">Claim</th><th scope="col" class="num">Source</th><th scope="col">Verdict</th></tr></thead>
+        <tbody>
+        {% for b in blocks %}{% for s in b.sentences %}
+          {% for c in s.citations %}
+          <tr class="v-{{ c.verdict }}">
+            <td class="num">{{ s.index + 1 }}</td>
+            <td><button type="button" class="linkish" data-cite="{{ s.index }}.{{ loop.index0 }}">{{ s.claim | truncate(140) }}</button>{% if words_of(c) %}<span class="words">{{ "In the source" if c.verdict == "supported" or (c.verdict == "partial" and c.method == "model") else "Closest in the source" }}: “{{ words_of(c) | truncate(220) }}”</span>{% endif %}</td>
+            <td class="num">{{ c.source or "–" }}</td>
+            <td><span class="vname"><span class="v" aria-hidden="true">{{ short[c.verdict] }}</span> {{ c.name }}</span><span class="why">{{ c.why }}</span></td>
+          </tr>
+          {% endfor %}
+          {% if s.uncited_fact %}
+          <tr class="v-uncited"><td class="num">{{ s.index + 1 }}</td><td>{{ s.claim | truncate(140) }}</td><td class="num">–</td><td><span class="vname"><span class="v" aria-hidden="true">!</span> No citation</span><span class="why">It states a figure or reports a finding, and cites nothing. (A rule on its words: a guide, not a verdict.)</span></td></tr>
+          {% endif %}
+        {% endfor %}{% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section id="sources" aria-labelledby="h-sources">
+      <h2 id="h-sources">Sources</h2>
+      <ol class="sources">
+        {% for src in sources %}
+        <li value="{{ src.n }}"><a href="{{ src.url }}" rel="noopener noreferrer">{{ src.title or src.url }}</a>
+          <span class="meta">{% if src.status == "ok" %}read{% if src.fetched_at %} {{ src.fetched_at[:16] | replace("T", " ") }} UTC{% endif %}{% if src.published %} · published {{ src.published }}{% endif %}{% elif src.status == "not_read" %}not read{% else %}{{ src.error or src.status | replace("_", " ") }}{% endif %}</span>
+          {% if src.type_name %}<span class="type"><span class="kind-name">{{ src.type_name }}</span>: {{ src.type_rule }}</span>{% endif %}
+          {% if src.hash %}<span class="type hash">Text SHA-256 <code>{{ src.hash }}</code></span>{% endif %}
+          <span class="print-url">{{ src.url }}</span></li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section id="receipt" class="receipt" aria-labelledby="h-receipt">
+      <h2 id="h-receipt">How this was checked</h2>
+      <table class="register">
+        <tbody>
+          <tr><th>Judged by</th><td>{% if check.method == "model" %}{{ check.judge }}, reading each claim against its source's three closest passages; code confirmed the words it quoted{% else %}no model: a word match by code{% endif %}</td></tr>
+          <tr><th>Draft</th><td>{{ {"markdown": "Markdown", "text": "Plain text", "docx": "DOCX", "pdf": "PDF"}.get(check.draft.format, check.draft.format) }}{% if check.draft.name %}, {{ check.draft.name }}{% endif %}; {{ summary.sentences }} sentences, {{ summary.cited_sentences }} with citations</td></tr>
+          <tr><th>Sources</th><td>{{ summary.sources_read }} of {{ summary.sources }} read{% if summary.sources > check.limits.max_sources %}; only the first {{ check.limits.max_sources }} are read{% endif %}</td></tr>
+          {% if check.usage and check.usage.cost_usd is not none %}<tr><th>Cost</th><td>{{ check.usage.cost_usd | spend }}{% if hosted %} on your key{% endif %} ({{ check.usage.calls }} model calls; {{ "{:,}".format(check.usage.input_tokens) }} tokens in, {{ "{:,}".format(check.usage.output_tokens) }} out){% if check.usage.spend_cap_usd %}; spend cap {{ check.usage.spend_cap_usd | money }}{% endif %}</td></tr>{% endif %}
+          <tr><th>Checked</th><td>{{ check.finished_at[:16] | replace("T", " ") }} UTC</td></tr>
+          {% for note in check.draft.notes or [] %}<tr><th>Note</th><td>{{ note }}</td></tr>{% endfor %}
+          {% if wikipedia %}<tr><th>Quoted text</th><td>Text quoted from Wikipedia is by Wikipedia contributors and available under <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license">CC BY-SA 4.0</a>; each source links to its article, whose history lists its authors.</td></tr>{% endif %}
+        </tbody>
+      </table>
+      {% if not standalone and not replay %}<p><a href="{{ root }}check">Check another draft</a></p>{% endif %}
+    </section>
+  </article>
+
+  <aside class="margin" id="margin" aria-live="polite">
+    <p class="label">Apparatus</p>
+    <p class="hint">Choose a mark, or a claim in the table, to read the source's words and why the verdict is what it is.</p>
+  </aside>
+</div>
+<script type="application/json" id="check-data">{{ data_json }}</script>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if inline_js %}<script>{{ inline_js }}</script>{% else %}<script src="{{ root }}static/check.js" defer></script>{% endif %}{% endblock %}

@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% if replay %}<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  {% endif %}{% if standalone %}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '{{ inline_js_hash }}'; style-src '{{ inline_css_hash }}'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="generator" content="deep-research">
   {% endif %}  <title>{% block title %}deep research{% endblock %}</title>
-  <link rel="stylesheet" href="{{ root }}static/apparatus.css">
+  {% if inline_css %}<style>{{ inline_css }}</style>{% else %}<link rel="stylesheet" href="{{ root }}static/apparatus.css">{% endif %}
 </head>
 <body>
   {% if replay %}<p class="replay-band" role="note">{{ replay.band }}</p>{% if replay.about %}<p class="replay-about">{{ replay.about }}</p>{% endif %}{% endif %}
+  {% if standalone %}<p class="replay-band export-band" role="note">{{ standalone_band | default("A file exported from deep-research: it works offline, and every verdict carries the source's words and the SHA-256 of the text they were read from.") }}</p>{% endif %}
   <header class="masthead">
-    <a href="{{ root }}">deep research</a><span class="tagline">every cited sentence checked against its passage</span>
+    <a href="{{ 'https://github.com/gb369rtl/deep-research' if standalone else root }}">deep research</a><span class="tagline">every cited sentence checked against its passage</span>
     {% if hosted and config.mode == "demo" %}<span class="mode">Stand-in: scripted models on an invented sample, not a real model</span>
+    {%- elif hosted and hosted.kind == "check" %}<span class="mode">Live{% if hosted.model_name %}: {{ hosted.model_name }} on your key{% else %}: word match, no model{% endif %}</span>
     {%- elif hosted %}<span class="mode">Live{% if hosted.model_name %}: {{ hosted.model_name }} on your key{% endif %}</span>
     {%- elif config.mode == "demo" %}<span class="mode">Demo: invented corpus, scripted models</span>{% endif %}
   </header>

@@ -49,6 +49,7 @@ log = logging.getLogger(__name__)
 
 STANDIN = "standin"
 KEY = "key"
+CHECK = "check"
 SOURCES_NOTE = "The hosted version reads only the pages you list: it has no web search of its own."
 
 
@@ -92,7 +93,8 @@ class Session:
     store: SqliteStore
     seen: float
     services: dict[str, ResearchService] = field(default_factory=dict)  # "standin", or "key:<model>"
-    runs: dict[str, str] = field(default_factory=dict)  # run id -> the name of its service
+    runs: dict[str, str] = field(default_factory=dict)  # run id -> the name of its service ("check" for a draft check)
+    checks: Any = None  # the session's draft checks (DraftChecks), made with its first check
     working: str | None = None  # the run whose work is under way
     key: str | None = None
     client: Any = None  # the Anthropic client made with the key, while it is held
@@ -101,6 +103,8 @@ class Session:
 
     def service_of(self, run_id: str) -> ResearchService | None:
         name = self.runs.get(run_id)
+        if name == CHECK:
+            return self.checks
         return self.services.get(name) if name else None
 
     def kind_of(self, run_id: str) -> str:
@@ -214,6 +218,7 @@ class Hosted:
         session.drop_key()
         session.store.close()
         session.services.clear()
+        session.checks = None
         session.runs.clear()
         release_memory()
 
@@ -242,6 +247,28 @@ class Hosted:
             service.time_limit_s = self.limits.run_seconds
             session.services[name] = service
             return service
+
+    def check_service(self, session: Session):
+        """The session's draft checks: its own store, the guarded fetcher, and Claude Haiku 5.5 on the visitor's key when they give one."""
+        from ..drafts.check import CheckOptions
+        from ..drafts.service import DraftChecks
+        from .limits import MODELS
+
+        with session.lock:
+            if session.checks is None:
+
+                def finished(check_id: str) -> None:
+                    self._finished(session, check_id)
+                    release_memory()
+
+                session.checks = DraftChecks(
+                    store=session.store, fetcher=self.fetcher,
+                    judge=lambda: self._model(session, "checker", None), judge_name=MODELS[CHECKER][0],
+                    options=CheckOptions(max_sources=self.limits.check_sources, max_citations=self.limits.check_citations),
+                    on_finish=finished,
+                    describe=lambda exc: keys.redact(keys.sentence_for(exc) or "The check failed on this server. Try again; if it keeps happening, check a shorter draft.", session.key),
+                )
+            return session.checks
 
     def _model(self, session: Session, role: str, model: str | None):
         from ..llm.anthropic_llm import AnthropicLLM

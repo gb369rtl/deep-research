@@ -4,6 +4,7 @@
     deep-research demo                                     the web app on an invented corpus; no keys
     deep-research ask "question" [--yes] [--sources URL ...] one run in the terminal; prints the report
     deep-research ingest URL [URL ...]                     fetch and store pages (stage 1 on its own)
+    deep-research check DRAFT [--out report.html] [--no-model] check every citation in a draft against its source
     deep-research export RUN_ID [--out run.json]           a finished or stopped run as JSON, for the replay
     deep-research replay [--data replay/data] [--out _site]  static pages of recorded runs, for GitHub Pages
     deep-research eval consistency --k 3 --n 5             run each question k times; how much do the runs agree?
@@ -328,6 +329,83 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def check_fetcher(allow_private: bool = False):
+    """The fetcher a draft check reads its sources with: public addresses only, unless the person allows their own network."""
+    import httpx
+
+    from .fetch.fetcher import Fetcher
+    from .fetch.guard import Guard
+
+    if allow_private:
+        return Fetcher(httpx.Client(timeout=20.0, follow_redirects=True), max_bytes=8_000_000, max_seconds=30.0)
+    guard = Guard()
+    return Fetcher(guard.client(), max_bytes=8_000_000, max_seconds=30.0, check=guard.check_url)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Check my draft, in the terminal: every citation read against the words of its source."""
+    import os
+    from pathlib import Path
+
+    from .drafts.check import CheckOptions, check_draft
+    from .drafts.export import summary_line, to_csv, to_json, to_markdown
+    from .drafts.parse import DraftError, parse_bytes
+    from .llm import has_credentials, make_llm
+    from .llm.factory import KEY_VARS, parse_spec
+    from .sqlite_store import SqliteStore
+
+    try:
+        data = sys.stdin.buffer.read() if args.draft == "-" else Path(args.draft).read_bytes()
+        draft = parse_bytes(data, "draft.md" if args.draft == "-" else Path(args.draft).name)
+    except DraftError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"Cannot read {args.draft}: {exc.strerror or exc}.", file=sys.stderr)
+        return 2
+    judge, judge_name = None, ""
+    if not args.no_model:
+        spec = args.checker or os.environ.get("DEEP_RESEARCH_CHECKER") or "anthropic:claude-haiku-5-5"
+        try:
+            provider, _ = parse_spec(spec)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        if has_credentials(provider):
+            judge, judge_name = (lambda: make_llm(spec)), spec
+        else:
+            print(
+                f"No key for the checker ({spec}): set {' or '.join(KEY_VARS[provider])} to have a model judge each citation. "
+                "This check is a word match only; pass --no-model to say so on purpose.",
+                file=sys.stderr,
+            )
+    options = CheckOptions(max_sources=args.max_sources, judge=judge, judge_name=judge_name)
+    if draft.sources:
+        print(f"Reading {min(len(draft.sources), args.max_sources)} sources cited by {len(draft.cited)} sentences...", file=sys.stderr)
+    result = check_draft(draft, fetcher=check_fetcher(args.allow_private), store=SqliteStore(":memory:"), options=options,
+                         name="" if args.draft == "-" else Path(args.draft).name)
+    fmt = args.format or (Path(args.out).suffix.lstrip(".").lower() if args.out else "md")
+    writers = {"json": to_json, "csv": to_csv, "md": to_markdown, "markdown": to_markdown}
+    if fmt == "html":
+        from .drafts.page import standalone_html
+
+        writers["html"] = standalone_html
+    if fmt not in writers:
+        print(f"Unknown format {fmt!r}: use json, csv, md or html.", file=sys.stderr)
+        return 2
+    text = writers[fmt](result)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"-> {args.out}", file=sys.stderr)
+    else:
+        print(text)
+    print(summary_line(result["summary"]), file=sys.stderr)
+    s = result["summary"]
+    if args.strict and (s["citations"] != s["supported"] or s["no_citation"]):
+        return 1
+    return 0
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     from .service import deps_from_env
 
@@ -440,6 +518,16 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--pairs", nargs="*", default=[], help="calibrate: labelled pair files")
     roles(ev)
     ev.set_defaults(func=cmd_eval)
+    chk = sub.add_parser("check", help="check every citation in a draft (Markdown, text, DOCX, PDF) against its source")
+    chk.add_argument("draft", help="the draft's file, or - for standard input (Markdown or text)")
+    chk.add_argument("--out", help="write the result here; the format follows the suffix: .md, .json, .csv or .html (default: Markdown on standard output)")
+    chk.add_argument("--format", choices=["md", "json", "csv", "html"], help="the output format, when --out's suffix does not say")
+    chk.add_argument("--no-model", action="store_true", help="the word match only: no model judges whether a source supports its claim")
+    chk.add_argument("--checker", metavar="PROVIDER:MODEL", help="the model that judges each citation (default DEEP_RESEARCH_CHECKER, else anthropic:claude-haiku-5-5)")
+    chk.add_argument("--max-sources", type=int, default=30, help="read at most this many cited addresses (default 30)")
+    chk.add_argument("--allow-private", action="store_true", help="also read addresses on this machine or its private network (refused by default)")
+    chk.add_argument("--strict", action="store_true", help="exit 1 unless every citation is supported and every figure is cited (for CI)")
+    chk.set_defaults(func=cmd_check)
     ingest = sub.add_parser("ingest", help="fetch and store pages")
     ingest.add_argument("urls", nargs="+")
     ingest.set_defaults(func=cmd_ingest)

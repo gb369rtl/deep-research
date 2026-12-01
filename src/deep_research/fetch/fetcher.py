@@ -32,6 +32,11 @@ MAX_REDIRECTS = 10
 REDIRECTS = (301, 302, 303, 307, 308)
 MIN_TEXT_CHARS = 60
 LOGIN_HINTS = ("sign in to continue", "log in to continue", "please log in", "subscribe to continue", "create a free account to")
+# trafilatura corrupts memory when it extracts from two pages at once in one process (measured 2026-12-01:
+# "free(): invalid pointer" and "double free or corruption" with four threads, none with one), and the
+# searchers and the draft check fetch in parallel threads. So pages are parsed one at a time; the downloads
+# still overlap.
+_PARSE = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -149,13 +154,14 @@ def extract(url: str, final_url: str, content_type: str, body: bytes) -> FetchRe
     import trafilatura
     from htmldate import find_date
 
-    text = trafilatura.extract(html, output_format="txt", include_comments=False, include_tables=True, favor_precision=True) or ""
-    meta = trafilatura.extract_metadata(html)
+    with _PARSE:
+        text = trafilatura.extract(html, output_format="txt", include_comments=False, include_tables=True, favor_precision=True) or ""
+        meta = trafilatura.extract_metadata(html)
+        # Published and modified are different facts; htmldate gives the modified
+        # date unless asked for the original one, so both are taken and kept apart.
+        published = find_date(html, original_date=True, outputformat="%Y-%m-%d", extensive_search=False)
+        modified = find_date(html, original_date=False, outputformat="%Y-%m-%d", extensive_search=False)
     title = (meta.title if meta and meta.title else "") or ""
-    # Published and modified are different facts; htmldate gives the modified
-    # date unless asked for the original one, so both are taken and kept apart.
-    published = find_date(html, original_date=True, outputformat="%Y-%m-%d", extensive_search=False)
-    modified = find_date(html, original_date=False, outputformat="%Y-%m-%d", extensive_search=False)
     low = text.lower()
     if len(text) < MIN_TEXT_CHARS and (any(h in low for h in LOGIN_HINTS) or 'type="password"' in html.lower()):
         return FetchResult(url, final_url, "needs_login", content_type, title)
