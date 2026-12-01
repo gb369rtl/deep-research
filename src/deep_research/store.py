@@ -297,6 +297,14 @@ class Store:
                 (run_id,),
             ).fetchall()
 
+    def link_page(self, run_id: str, page_id: int, *, searcher: str = "", query: str = "") -> None:
+        """Count a page already stored (an uploaded file) as one the run read."""
+        with self._conn() as db:
+            db.execute(
+                "insert into run_pages (run_id, page_id, searcher, query) values (%s, %s, %s, %s) on conflict do nothing",
+                (run_id, page_id, searcher, query),
+            )
+
     def passages_of_page(self, page_id: int) -> list[int]:
         with self._conn() as db:
             return [r["id"] for r in db.execute("select id from passages where page_id = %s order by ord", (page_id,)).fetchall()]

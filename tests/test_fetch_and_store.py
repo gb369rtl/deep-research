@@ -121,3 +121,9 @@ def test_pages_are_parsed_one_at_a_time(monkeypatch):
     with ThreadPoolExecutor(6) as pool:
         results = list(pool.map(lambda i: extract(f"http://x/{i}", f"http://x/{i}", "text/html", body), range(12)))
     assert all(r.ok for r in results) and most == 1
+
+
+def test_text_ending_in_spaces_still_has_passages():
+    """A paragraph followed by trailing spaces, or by spaces before a blank line, is still a passage."""
+    assert [p.text for p in split_passages("One paragraph of text here.   ")] == ["One paragraph of text here."]
+    assert [p.text for p in split_passages("First part.  \n\nSecond part.\n")] == ["First part.  \n\nSecond part."]

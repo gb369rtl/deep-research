@@ -78,6 +78,11 @@ QUIET = ("httpx", "httpcore", "httpx2", "anthropic", "langgraph", "trafilatura",
 def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> FastAPI:
     hosted = hosted or Hosted()
     limits: Limits = hosted.limits
+    # Uploads (a draft, the visitor's files) stay in memory up to their caps instead of spooling to /tmp, which is a
+    # small tmpfs on the read-only container: six files of 3 MB would not fit there. Each is capped, so memory is bounded.
+    from starlette.formparsers import MultiPartParser
+
+    MultiPartParser.spool_max_size = max(limits.file_bytes, limits.upload_bytes) + 1
     for name in QUIET:
         logging.getLogger(name).setLevel(logging.WARNING)
     keys.install_log_redaction()
@@ -98,18 +103,21 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
 
     # ---- every response: no key or query string in the access log, the security headers, no caching
     upload_paths = ("/api/checks", "/checks")  # a draft, pasted or uploaded, may be larger than anything else a page sends
+    files_cap = limits.files * limits.file_bytes + MAX_BODY  # one upload of the visitor's own files
 
     @app.middleware("http")
     async def harden(request: Request, call_next: Callable):
         started = time.perf_counter()
         if request.method == "POST":
             length = request.headers.get("content-length")
-            cap = limits.upload_bytes + MAX_BODY if request.url.path in upload_paths else MAX_BODY
+            cap = limits.upload_bytes + MAX_BODY if request.url.path in upload_paths else files_cap if request.url.path == "/api/files" else MAX_BODY
             if length is None and request.headers.get("transfer-encoding"):
                 response = JSONResponse({"detail": "Send the request with its length."}, status_code=411)
             elif length is not None and (not length.isdigit() or int(length) > cap):
                 sentence = (f"That draft is larger than this server reads: a file of at most {limits.upload_bytes / 1e6:.1f} MB."
-                            if request.url.path in upload_paths else "That request is larger than this page ever sends.")
+                            if request.url.path in upload_paths
+                            else f"Those files are larger than this server takes at once: {limits.files} files of {limits.file_bytes / 1e6:.1f} MB at most."
+                            if request.url.path == "/api/files" else "That request is larger than this page ever sends.")
                 response = JSONResponse({"detail": sentence}, status_code=413)
             else:
                 response = await call_next(request)
@@ -354,6 +362,8 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
         plan, options, est = checked_plan(service, run, body)
         if options.mine and len(options.urls) > limits.pages:
             raise Refused(400, f"List at most {limits.pages} pages for one run on the hosted version.")
+        if options.own_files and len(options.files) > limits.files:
+            raise Refused(400, f"Choose at most {limits.files} files for one run on the hosted version.")
         if kind == KEY:
             refused = [f"{u} ({why})" for u in options.urls if (why := hosted.guard.check_url(u))]
             if refused:
@@ -404,6 +414,21 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     def export_markdown(request: Request, run_id: str):
         _, service, run = resolve(request, run_id)
         return markdown_export(service.deps.store, run)
+
+    @app.post("/api/files")
+    async def upload_files(request: Request):
+        """The visitor's own files, stored in their session only: a run in "files" mode reads and cites only these."""
+        from ..files import upload
+
+        session, lost = session_of(request)
+        if session is None:
+            raise HTTPException(410 if lost else 404, lost_sentence() if lost else "Start a run first: your files are kept in its session.")
+        length = int(request.headers.get("content-length") or 0)
+        if session.file_bytes + length > limits.session_file_bytes:
+            raise Refused(413, f"This session has had {limits.session_file_bytes / 1e6:.0f} MB of files, the most it takes. End the session to start again.")
+        stored = await upload(request, session.store, max_files=limits.files, max_bytes=limits.file_bytes)
+        session.file_bytes += length
+        return {"files": stored}
 
     # ---- Check my draft: in the visitor's session, read with the guarded fetcher; judged by Haiku on their key, if they give one
     from ..drafts.check import new_check_id

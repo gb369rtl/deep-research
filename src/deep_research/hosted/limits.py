@@ -27,6 +27,10 @@ class Limits:
     check_citations: int = 200  # claim-and-source pairs one check reads
     draft_chars: int = 200_000  # pasted draft
     upload_bytes: int = 3_000_000  # an uploaded draft (Markdown, text, DOCX or PDF)
+    # Your own files as sources: at most this many in one upload, each at most file_bytes, and session_file_bytes in all.
+    files: int = 6
+    file_bytes: int = 3_000_000
+    session_file_bytes: int = 20_000_000
 
     @property
     def run_minutes(self) -> int:

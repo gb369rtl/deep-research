@@ -194,6 +194,40 @@ def summarise_usage(rows: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any
     return by_role, total
 
 
+def enforce_sources(store: Any, draft: dict[str, Any], allowed_pages: list[int], *, files: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """In a run that may read only chosen sources, remove what cites anything else. Code, after every model.
+
+    The searchers could only search and open the chosen sources, and the writer
+    could only cite passages it was given; this is the last gate, independent of
+    both: a fact citing a passage outside the chosen pages or files leaves the
+    report and is listed under Not confirmed, and so does a disagreement with a
+    side outside them. With files, a framing sentence that states a figure or
+    reports a finding (cited to nothing) is removed too, so the report cannot
+    carry the model's own knowledge in its connecting sentences.
+    """
+    from .drafts.parse import _is_fact
+
+    allowed = {pid for page in allowed_pages for pid in store.passages_of_page(page)}
+    kept, removed = [], list(draft.get("could_not_confirm") or [])
+    rejected = uncited = 0
+    where = "your files" if files else "the pages you listed"
+    for s in draft["sentences"]:
+        if s.get("kind") == "fact" and not set(s.get("passage_ids") or []) <= allowed:
+            rejected += 1
+            removed.append(_unconfirmed(s, f"it cited something outside {where}, so code removed it"))
+            continue
+        if files and s.get("kind") != "fact" and _is_fact(s.get("text", "")):
+            uncited += 1
+            removed.append(_unconfirmed({**s, "claim": s.get("text", "")}, "it states a figure or a finding but cites none of your files, so code removed it"))
+            continue
+        kept.append(s)
+    disagreements = [d for d in draft.get("disagreements") or [] if all(set(p["passage_ids"]) <= allowed for p in d.get("positions", []))]
+    rule = {"mode": "files" if files else "mine", "sources": len(allowed_pages), "rejected_citations": rejected + (len(draft.get("disagreements") or []) - len(disagreements))}
+    if files:
+        rule["uncited_facts_removed"] = uncited
+    return {**draft, "sentences": kept, "could_not_confirm": removed, "disagreements": disagreements}, rule
+
+
 def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
     def check_node(state: State) -> dict[str, Any]:
         run_id = state["run_id"]
@@ -210,6 +244,9 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
         opts = RunOptions.from_dict(state.get("options"))
+        rule = None
+        if opts.mine:
+            draft, rule = enforce_sources(deps.store, draft, state.get("source_pages") or [], files=opts.own_files)
         report = {
             "question": state["question"],
             "restated": state.get("restated"),
@@ -233,6 +270,7 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "contested_by": "you" if opts.contested is True and not opts.judged else "supervisor",
             "against_question": draft.get("against_question"),
             "against_gaps": [g for r in state.get("reports", []) if r.get("against") for g in r["gaps"]],
+            "sources_rule": rule,  # in a run on chosen pages or files: how many sources, and what code removed for citing others
         }
         if (draft.get("check") or {}).get("stopped"):
             # Stopped after a check round: release what passed, then end the run as stopped, as any stop does

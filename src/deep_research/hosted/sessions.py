@@ -95,6 +95,7 @@ class Session:
     services: dict[str, ResearchService] = field(default_factory=dict)  # "standin", or "key:<model>"
     runs: dict[str, str] = field(default_factory=dict)  # run id -> the name of its service ("check" for a draft check)
     checks: Any = None  # the session's draft checks (DraftChecks), made with its first check
+    file_bytes: int = 0  # bytes of the visitor's own files uploaded in this session
     working: str | None = None  # the run whose work is under way
     key: str | None = None
     client: Any = None  # the Anthropic client made with the key, while it is held

@@ -36,6 +36,7 @@ from .search.providers import SearchProvider
 from .store import Store
 
 LISTED = "your list"  # the register's name for the fetch of the pages a person listed
+FILES = "your files"  # and for the uploaded files a run reads
 
 
 @dataclass
@@ -209,6 +210,16 @@ def build_graph(
         if not opts.mine:
             return {"source_pages": []}
         deps.store.update_run(run_id, status="searching")
+        if opts.own_files:
+            # The files were stored when they were uploaded: nothing is fetched, they are only counted as read.
+            rows = {r["id"]: r for r in deps.store.listed_pages(opts.files)}
+            missing = [f for f in opts.files if f not in rows]
+            if missing:
+                raise RunProblem(f"{len(missing)} of your files could not be found or read on this server. Upload them again and start a new run.")
+            for page_id in opts.files:
+                deps.store.link_page(run_id, page_id, searcher=FILES)
+                deps.notify(run_id, "fetch", {"searcher": FILES, "url": rows[page_id]["title"] or rows[page_id]["url"], "status": "ok", "passages": len(rows[page_id]["passages"])})
+            return {"source_pages": list(opts.files)}
         with ThreadPoolExecutor(max_workers=4) as pool:  # the fetcher paces each host itself
             fetched = list(pool.map(deps.fetcher.fetch, opts.urls))
         pages, unread = [], []

@@ -106,6 +106,22 @@
       }
       e.target.disabled = true;
       error.hidden = true;
+      if (body.sources.mode === "files") {
+        // Your files are uploaded and stored first; the plan then names them by the numbers the upload gave back.
+        const chosen = field("files") ? [...field("files").files] : [];
+        if (!chosen.length) { error.textContent = "Choose at least one file to research only your files."; error.hidden = false; e.target.disabled = false; return; }
+        const form = new FormData();
+        chosen.forEach((f) => form.append("files", f));
+        const up = await fetch(`${base}api/files`, { method: "POST", body: form });
+        if (await sessionGone(up, error)) return;
+        const got = await up.json().catch(() => ({}));
+        if (!up.ok) { error.textContent = typeof got.detail === "string" ? got.detail : "The files could not be uploaded."; error.hidden = false; e.target.disabled = false; return; }
+        const note = field("files-result");
+        const bad = (got.files || []).filter((f) => f.status !== "ok");
+        if (note) { note.textContent = bad.map((f) => `${f.name}: ${f.why || f.status}`).join(" "); note.hidden = !bad.length; }
+        body.sources.files = (got.files || []).filter((f) => f.status === "ok").map((f) => f.id);
+        if (!body.sources.files.length) { error.textContent = "None of the files could be read as text."; error.hidden = false; e.target.disabled = false; return; }
+      }
       const res = await fetch(`${base}api/runs/${runId}/plan`, { method: "POST", headers, body: JSON.stringify(body) });
       if (res.ok) { await res.json().catch(() => ({})); location.reload(); return; }
       if (await sessionGone(res, error)) return;
@@ -251,9 +267,8 @@
     box.className = "passage";
     const src = document.createElement("p");
     src.className = "src";
-    const a = document.createElement("a");
-    a.href = p.url;
-    a.rel = "noopener noreferrer";
+    const a = document.createElement(p.url.startsWith("upload://") ? "span" : "a");  // a file you uploaded is not a link
+    if (a.tagName === "A") { a.href = p.url; a.rel = "noopener noreferrer"; }
     a.textContent = p.title || p.domain;
     src.appendChild(a);
     const meta = document.createElement("p");

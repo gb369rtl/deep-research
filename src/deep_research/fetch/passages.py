@@ -12,7 +12,7 @@ from dataclasses import dataclass
 TARGET_WORDS = 200
 MAX_WORDS = 300
 
-_PARAGRAPH = re.compile(r"\S(?:.*?\S)?(?=\n\s*\n|\Z)", re.DOTALL)
+_PARAGRAPH = re.compile(r"\S(?:.*?\S)?(?=[ \t]*(?:\n\s*\n|\Z)|\s*\Z)", re.DOTALL)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 
