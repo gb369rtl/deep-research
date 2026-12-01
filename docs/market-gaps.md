@@ -48,3 +48,38 @@ and the API:
   model it is judged.
 - Author-year citations ("(Smith, 2020)") are not resolved to addresses; PDF links attached to words (not written out)
   are counted but not checked; paywalled sources come out "could not read", which is honest but not an answer.
+
+## 2. Verification inside the user's own AI tool
+
+**The gap.** People research inside the tools they already pay for, and the market has moved there: Claude Code ships a
+first-party research skill ([paddo.dev](https://paddo.dev/blog/three-ways-deep-research-claude/)); STORM was ported to a
+prompt-only Claude Code plugin to avoid separate keys ([STORM #565](https://github.com/stanford-oval/storm/issues/565));
+a request to reuse a Codex login was closed by GPT Researcher as not planned
+([#1710](https://github.com/assafelovic/gpt-researcher/issues/1710)); "I use Claude Code for deep research"
+([HN](https://news.ycombinator.com/item?id=48298827)). The research MCP servers that exist (gptr-mcp, Local Deep
+Research's, pminervini/deep-research-mcp) run whole research jobs; none exposes a passage-stored claim check as a tool.
+Even with scholarly MCP connectors in Claude and ChatGPT, "the LLM can still occasionally misrepresent what a paper
+actually says" ([SMU Libraries](https://library.smu.edu.sg/topics-insights/what-if-claude-or-chatgpt-could-search-academic-databases-you-and-then-do-something)).
+And MCP servers in this space have had serious holes: unauthenticated RCE through MCP and arbitrary local file reads in
+GPT Researcher ([#1694](https://github.com/assafelovic/gpt-researcher/issues/1694),
+[#1805](https://github.com/assafelovic/gpt-researcher/issues/1805)).
+
+**What was built.** [Use it with your own AI tool](../README.md#use-it-with-your-own-ai-tool):
+
+- `deep-research-mcp`, a stdio MCP server (Python SDK 2.3): `store_page`, `get_passage`, `check_claim` (with a verbatim
+  quote the agent says supports the claim) and `check_draft`. The user's agent searches and writes on the user's own
+  plan; the server stores what was read and checks each sentence by code.
+- No model by default, and no reliance on MCP sampling (deprecated in the 2026-07-28 specification). A model judges only
+  if the user names one in `DEEP_RESEARCH_CHECKER` with its key, so the agent does not grade its own work and nothing is
+  billed unasked.
+- Page text is returned under `from_the_page`, marked untrusted; tool annotations are honest; fetches are public
+  addresses only unless the user allows their network; no tool runs a command or reads a local file.
+- A Claude Code plugin and marketplace in this repository with two skills (research with verified citations; check a
+  draft), passing `claude plugin validate`; configuration for Codex, Cursor, Gemini CLI and Antigravity in the README.
+
+**Still open.**
+
+- Not run inside a real Claude Code, Codex or Cursor session from the build machine (those CLIs are not used there);
+  tested with the SDK's own client, in memory and over stdio with the console script.
+- The plugin directory (Anthropic's catalogue) needs a licence file before a submission; the repository has none yet.
+- No MCP App card for the report in clients that render them, and no `store_file` tool for local documents yet.

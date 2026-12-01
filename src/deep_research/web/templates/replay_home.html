@@ -34,6 +34,22 @@
     <p>Set <code>ANTHROPIC_API_KEY</code> to have a model judge each citation, or add <code>--no-model</code> for the word match only.</p>
   </section>
 
+  <section class="also-door" id="own-tool" aria-labelledby="h-own-tool">
+    <h2 id="h-own-tool">Use it with your own AI tool</h2>
+    <p>Research in Claude Code, Codex, Cursor, Gemini CLI or Antigravity, with their own search and your own plan, and let deep-research keep what was read and check each sentence against it: an MCP server on your machine, with no API key. Its tools are <code>store_page</code>, <code>get_passage</code>, <code>check_claim</code> and <code>check_draft</code>; the checks are code (exact quotes, a word match, figures), and a model judges only if you name one.</p>
+    <p>Claude Code, as a plugin with two skills (research with verified citations, and check a draft):</p>
+    <pre class="code"><code>/plugin marketplace add gb369rtl/deep-research
+/plugin install deep-research@deep-research</code></pre>
+    <p>Codex, in <code>~/.codex/config.toml</code>:</p>
+    <pre class="code"><code>[mcp_servers.deep-research]
+command = "uvx"
+args = ["--from", "git+{{ replay.repo }}", "deep-research-mcp"]</code></pre>
+    <p>Cursor, Gemini CLI and Antigravity, in their MCP settings:</p>
+    <pre class="code"><code>{"mcpServers": {"deep-research": {"command": "uvx",
+  "args": ["--from", "git+{{ replay.repo }}", "deep-research-mcp"]}}}</code></pre>
+    <p><a href="{{ replay.repo }}#use-it-with-your-own-ai-tool">Every snippet, what each tool does, and how it stays safe</a>.</p>
+  </section>
+
   <h2 id="problem">The problem</h2>
   <p>People put their names to reports drafted by AI research tools, and the citations are where those tools fail: an audit of deep-research modes found 12.5% to 97.5% of statements unsupported by the sources cited, and 3% to 13% of research agents' citation addresses never existed. Checking each citation by hand takes about as long as the research. <a href="{{ replay.problem }}">The problem, with its sources</a>.</p>
 
