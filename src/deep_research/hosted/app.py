@@ -31,7 +31,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from .. import __version__
-from ..api import PlanBody, checked_plan, event_stream, markdown_export, passage_json, plan_context, run_body, spend_of
+from ..api import PlanBody, checked_plan, event_stream, markdown_export, pack_export, passage_json, plan_context, run_body, spend_of
+from ..exportpack import FORMATS as EXPORT_PACK
 from ..config import Config
 from ..costs import call_bound, prices
 from ..graph import new_run_id
@@ -414,6 +415,13 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     def export_markdown(request: Request, run_id: str):
         _, service, run = resolve(request, run_id)
         return markdown_export(service.deps.store, run)
+
+    for _kind, (_file, _media) in EXPORT_PACK.items():
+        def export_file(request: Request, run_id: str, _kind: str = _kind):
+            _, service, run = resolve(request, run_id)
+            return pack_export(service.deps.store, run, _kind)
+
+        app.add_api_route(f"/runs/{{run_id}}/{_file}", export_file, methods=["GET"], name=f"export_{_kind}")
 
     @app.post("/api/files")
     async def upload_files(request: Request):

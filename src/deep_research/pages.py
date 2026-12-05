@@ -92,7 +92,7 @@ def passage_body(passage_id: int, p: dict[str, Any]) -> dict[str, Any]:
         "id": passage_id, "text": p["text"], "url": p["url"], "title": p["title"], "domain": urlsplit(p["url"]).netloc,
         "source_type": kind.kind, "source_type_name": kind.name, "source_reason": kind.reason,
         "fetched_at": p["fetched_at"].isoformat() if p["fetched_at"] else None,
-        "published": p["published_date"], "modified": p["modified_date"],
+        "published": p["published_date"], "modified": p["modified_date"], "sha256": p.get("text_hash"),
     }
 
 
@@ -114,7 +114,7 @@ def run_context(store: Any, run: dict[str, Any], *, estimate: Estimate | None = 
             canonical = p.get("canonical_url")
             sources.append({
                 "n": n, "id": pid, "title": p["title"] or p["url"], "url": p["url"], "domain": urlsplit(p["url"]).netloc,
-                "fetched": p["fetched_at"], "published": p["published_date"], "label": labels.of(p), "page_id": p["page_id"],
+                "fetched": p["fetched_at"], "published": p["published_date"], "label": labels.of(p), "page_id": p["page_id"], "sha256": p.get("text_hash"),
                 "copies": copies.get(p["page_id"]),
                 # A page that names another address as its original, when that original was not read.
                 "names_original": canonical if canonical and not (same_address(canonical, p["url"]) or same_address(canonical, p["final_url"])) and not copies.get(p["page_id"]) else None,
