@@ -356,3 +356,20 @@ p.hint.other-job { display: block; border: 0; padding: 0; margin: 16px 0 0; }
 @media (max-width: 640px) { .door-acts li { grid-template-columns: 1fr; } .door-acts .act { display: block; } }
 .landing ul.door-acts { padding-left: 0; }
 .sources li, .cites td, .passage .src, .passage .meta { overflow-wrap: anywhere; }
+
+/* Re-check a saved report: what changed, and the form that starts it. */
+.export form.inline { display: inline; margin: 0; }
+.recheck-form { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--hair); }
+.recheck-form h2 { margin: 0 0 8px; }
+.changes { list-style: none; padding: 0; margin: 0; }
+.changes li { margin: 0 0 20px; }
+.changes .why { display: block; font: 400 13px/20px var(--sans); color: var(--ink-2); }
+.changes .why.addr { overflow-wrap: anywhere; }
+.changes .c-weaker strong, .changes .c-no_longer_supported strong, .changes .c-source_gone strong { color: var(--sigla); }
+.recheck .tally th { font-weight: 400; }
+.recheck .t-weaker th, .recheck .t-no_longer_supported th, .recheck .t-source_gone th { color: var(--sigla); }
+.recheck .cites .c-weaker .vname, .recheck .cites .c-no_longer_supported .vname, .recheck .cites .c-source_gone .vname { color: var(--sigla); }
+.summary-line { font: 500 15px/24px var(--sans); }
+.recheck .cites td:nth-child(3) { white-space: nowrap; padding-right: 12px; }
+@media (max-width: 720px) { .recheck .cites td:nth-child(3) { white-space: normal; } }
+.all-claims > summary { cursor: pointer; font: 500 14px/22px var(--sans); margin: 0 0 12px; }

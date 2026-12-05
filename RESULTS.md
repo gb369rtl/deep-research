@@ -43,6 +43,18 @@ Properties of the build after adding the single HTML file, the Word file, BibTeX
 | In the hosted container | idle 96.6 MiB (`docker stats`). Two visitor sessions each took away all six files through the browser (a stand-in run's: HTML 51 KB, Word 4.9 KB, CSV 2.3 KB, BibTeX 1.2 KB, RIS 1.1 KB, Markdown 2.3 KB): cgroup peak 126.2 MiB, 112.4 MiB after. No console error at 1440 px or 390 px |
 | Time to build a file | not measured yet (shared machine) |
 
+## Re-checking a saved report (2026-12-05)
+
+Properties of the build after adding `recheck`, `watch` and the web app's and the hosted version's re-check, on the Linux server below. No model was called: the re-checks below are the word match and the quoted words.
+
+| What | Result |
+|---|---|
+| Test suite | 291 of 291 passed on PostgreSQL 19 and 291 of 291 on SQLite; 278 before this feature, 13 added (10 in `test_recheck.py`, 3 in `test_recheck_web.py`) |
+| The recorded real run re-checked against the live pages, seven days after it was made (`replay/data/ff96bd1f58ee.json`: 92 cited claims, 6 pages: 3 Wikipedia articles, the Department of Labor's history page, a Bureau of Labor Statistics report, one more Wikipedia article) | 5 of the 6 pages had every cited passage still on them word for word; Wikipedia's article on the Fair Labor Standards Act had changed: 1 of its 4 cited passages was no longer there word for word. Of 92 claims, 86 were unchanged and 6 were checked again, and all 6 were still supported (the words the original check had quoted are still on the page); no claim was weaker, unsupported or without its source. The same on the hosted container from an uploaded `run.json`, desktop and phone |
+| Memory, in the hosted container | idle 97.7 MiB (`docker stats`); two visitors each re-checking that run (6 live pages each): cgroup peak 210.8 MiB, 133 MiB after. No console error at 1440 px or 390 px |
+| Time to re-check | not measured yet (shared machine) |
+| How often a re-check misses a claim that no longer holds | not measured yet: needs reports whose sources changed in known ways, and the word match cannot see a negation |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.

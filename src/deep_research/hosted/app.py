@@ -103,7 +103,7 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     configure(templates.env, home_config)
 
     # ---- every response: no key or query string in the access log, the security headers, no caching
-    upload_paths = ("/api/checks", "/checks")  # a draft, pasted or uploaded, may be larger than anything else a page sends
+    upload_paths = ("/api/checks", "/checks", "/api/rechecks", "/rechecks")  # a draft, pasted or uploaded, may be larger than anything else a page sends
     files_cap = limits.files * limits.file_bytes + MAX_BODY  # one upload of the visitor's own files
 
     @app.middleware("http")
@@ -449,14 +449,17 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     from ..drafts.check import new_check_id
     from ..drafts.example import EXAMPLE_DRAFT
     from ..drafts.page import check_context
-    from ..drafts.web import DraftLimits, draft_from, export_response, judge_bound, no_citations, record_json
+    from ..drafts.web import DraftLimits, draft_from, export_response, judge_bound, no_citations, record_json, saved_run_from
+    from ..recheck import RecheckError, is_recheck, recheck_context
+    from ..snapshot import export_run
 
     draft_limits = DraftLimits(upload_bytes=limits.upload_bytes, draft_chars=limits.draft_chars, sources=limits.check_sources, citations=limits.check_citations)
 
-    def check_form_page(request: Request, *, error: str = "", status: int = 200) -> HTMLResponse:
+    def check_form_page(request: Request, *, error: str = "", status: int = 200, recheck_error: str = "") -> HTMLResponse:
         session, lost = session_of(request)
         context = {
-            "config": home_config, "hosted": hosted_context(session), "lost": lost and not error, "error": error, "text": "",
+            "config": home_config, "hosted": hosted_context(session), "lost": lost and not (error or recheck_error), "error": error, "text": "",
+            "recheck_error": recheck_error,
             "limits": draft_limits, "checks": session.store.checks(50) if session else [], "judge_bound": judge_bound(f"anthropic:{CHECKER}"),
             "example_draft": EXAMPLE_DRAFT,
         }
@@ -465,9 +468,8 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
             response.delete_cookie(COOKIE, path="/")
         return response
 
-    async def start_check(request: Request, key: str | None) -> tuple[Session, str]:
-        draft, name = await draft_from(request, draft_limits)
-        no_citations(draft)
+    async def launch(request: Request, key: str | None, start: Callable[[Any, str], None]) -> tuple[Session, str]:
+        """Take a place for a check or re-check, under every limit of a run, and start it with `start(service, check_id)`."""
         session, _ = session_of(request)
         if session is not None and session.working:
             raise Refused(409, "Your other run or check is still working. Wait for it to finish, or stop it, then start this one.")
@@ -487,13 +489,26 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
             session.runs.pop(check_id, None)
             raise
         try:
-            service.start(draft, name=name, check_id=check_id, judged=key is not None,
-                          spend_cap_usd=limits.cap_default_usd if key is not None else None)
+            start(service, check_id)
         except Exception:
             hosted.cancel(session, check_id)
             session.runs.pop(check_id, None)
             raise
         return session, check_id
+
+    async def start_check(request: Request, key: str | None) -> tuple[Session, str]:
+        draft, name = await draft_from(request, draft_limits)
+        no_citations(draft)
+        return await launch(request, key, lambda service, check_id: service.start(
+            draft, name=name, check_id=check_id, judged=key is not None, spend_cap_usd=limits.cap_default_usd if key is not None else None))
+
+    async def start_recheck(request: Request, key: str | None, saved: dict[str, Any]) -> tuple[Session, str]:
+        """Re-check a saved run: read its cited pages again under the same guard, limits and key rules as a draft check."""
+        try:
+            return await launch(request, key, lambda service, check_id: service.start_recheck(
+                saved, check_id=check_id, judged=key is not None, spend_cap_usd=limits.cap_default_usd if key is not None else None))
+        except RecheckError as exc:
+            raise Refused(400, str(exc)) from None
 
     def resolve_check(request: Request, check_id: str) -> tuple[Session, dict[str, Any]]:
         session, lost = session_of(request)
@@ -531,11 +546,55 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     @app.get("/checks/{check_id}", response_class=HTMLResponse)
     def check_view(request: Request, check_id: str):
         session, record = resolve_check(request, check_id)
-        context = check_context(record)
+        rechecked = is_recheck(record.get("data"))
+        context = recheck_context(record) if rechecked else check_context(record)
         judged = (record.get("data") or {}).get("method") == "model"
         context["hosted"] = hosted_context(session) | {"kind": "check", "model_name": MODELS[CHECKER][0] if judged else None}
         context["config"] = home_config
-        return templates.TemplateResponse(request, "check.html", context)
+        return templates.TemplateResponse(request, "recheck.html" if rechecked else "check.html", context)
+
+    # ---- Re-check a saved report: from the visitor's own session, or an uploaded run.json; the same guard, limits and key rules
+    def saved_run_in(session_run: tuple[Session, Any, dict[str, Any]]) -> dict[str, Any]:
+        session, _, run = session_run
+        if run["status"] not in ("done", "stopped") or not run.get("report"):
+            raise Refused(409, "Only a finished report can be re-checked; this run has not ended with one.")
+        return export_run(session.store, run["id"])
+
+    @app.post("/api/runs/{run_id}/recheck")
+    async def recheck_run_json(request: Request, run_id: str):
+        saved = saved_run_in(resolve(request, run_id))
+        session, check_id = await start_recheck(request, key_from(request, required=False), saved)
+        response = JSONResponse({"id": check_id, "url": f"/checks/{check_id}"})
+        set_cookie(request, response, session)
+        return response
+
+    @app.post("/runs/{run_id}/recheck")
+    async def recheck_run_form(request: Request, run_id: str):
+        saved = saved_run_in(resolve(request, run_id))
+        session, check_id = await start_recheck(request, None, saved)
+        response = RedirectResponse(f"/checks/{check_id}", status_code=303)
+        set_cookie(request, response, session)
+        return response
+
+    @app.post("/api/rechecks")
+    async def recheck_upload_json(request: Request):
+        saved = await saved_run_from(request, draft_limits)
+        session, check_id = await start_recheck(request, key_from(request, required=False), saved)
+        response = JSONResponse({"id": check_id, "url": f"/checks/{check_id}"})
+        set_cookie(request, response, session)
+        return response
+
+    @app.post("/rechecks")
+    async def recheck_upload_form(request: Request):
+        """Without JavaScript a re-check is the word match: a key travels only in a request header, which a plain form cannot send."""
+        try:
+            session, check_id = await start_recheck(request, None, await saved_run_from(request, draft_limits))
+        except (Refused, HTTPException) as exc:
+            sentence = exc.sentence if isinstance(exc, Refused) else str(exc.detail)
+            return check_form_page(request, recheck_error=sentence, status=exc.status if isinstance(exc, Refused) else exc.status_code)
+        response = RedirectResponse(f"/checks/{check_id}", status_code=303)
+        set_cookie(request, response, session)
+        return response
 
     @app.get("/api/checks/{check_id}")
     def check_record(request: Request, check_id: str):

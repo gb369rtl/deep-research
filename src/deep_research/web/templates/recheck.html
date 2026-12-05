@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Re-check: {{ title }} · deep research{% endblock %}
+{% block body %}
+<div id="check" data-check="{{ id }}" data-status="{{ status }}" data-base="{{ root }}"{% if hosted %} data-hosted{% endif %}>
+{% if not finished %}
+<main class="single wide">
+  <h1 class="question">Re-checking: {{ title }}</h1>
+  {% set p = check.progress or {} %}
+  <p class="status-line" id="status" role="status" aria-live="polite">{{ stage_words.get(p.stage, "Starting") }}{% if p.total %}: {{ p.done }} of {{ p.total }}{% endif %}.</p>
+  <p class="hint">Every page the report cited is read again, and each claim whose sources changed is checked again against what they say now{% if check.method == "model" %}, by {{ check.judge }}{% else %}, by a word match: no model judges{% endif %}. The page updates as it goes.</p>
+  <form class="stop" id="stop" method="post" action="{{ root }}checks/{{ id }}/stop">
+    <button type="submit" class="quiet">Stop the re-check</button>
+    <span class="hint">Sources already read are kept, and what was checked is shown.</span>
+  </form>
+  <section aria-labelledby="h-read">
+    <h2 id="h-read">Sources read</h2>
+    <table class="register" id="read">
+      <thead><tr><th>Address</th><th>Status</th></tr></thead>
+      <tbody>{% for r in check.read or [] %}<tr><td class="addr">{{ r.url }}</td><td>{{ (r.status or "") | replace("_", " ") }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+</main>
+
+{% elif status == "failed" %}
+<main class="single">
+  <h1 class="question">The re-check failed</h1>
+  <p>{{ check.error or "The re-check failed on this server." }}</p>
+  <p><a href="{{ root }}check">Back to Check my draft</a></p>
+</main>
+
+{% else %}
+<div class="edition recheck">
+  <nav class="outline-col" aria-label="Contents">
+    <p class="label">Report</p>
+    <p class="restated">{{ check.of.title }}</p>
+    <p class="label">Version {{ check.report_version }}</p>
+    <table class="register tally">
+      <tbody>
+        {% for key in order %}<tr class="t-{{ key }}"><th scope="row">{{ words[key] }}</th><td class="num">{{ summary[key] }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <p class="label">Contents</p>
+    <ol class="toc">
+      <li><a href="#changed">What changed</a></li>
+      <li><a href="#claims">Every claim</a></li>
+      <li><a href="#sources">Sources</a></li>
+      <li><a href="#receipt">How this was re-checked</a></li>
+    </ol>
+    <p class="label">Export</p>
+    <ul class="export">
+      <li><a href="{{ root }}checks/{{ id }}/check.md" download>The digest, as Markdown</a></li>
+      <li><a href="{{ root }}checks/{{ id }}/check.csv" download>CSV, one row per claim</a></li>
+      <li><a href="{{ root }}checks/{{ id }}/check.json" download>JSON: this version, to keep</a></li>
+    </ul>
+    {% if hosted %}<p class="hint keep">Kept only in your session: deleted after {{ hosted.limits.idle_minutes }} minutes without activity. Download it to keep it.</p>{% endif %}
+  </nav>
+
+  <article class="text">
+    <h1>Re-check, version {{ check.report_version }}: {{ check.of.title }}</h1>
+    <p class="method-note{% if check.method != 'model' %} words{% endif %}">{{ check.of.question }} Read again {{ check.finished_at[:16] | replace("T", " ") }} UTC{% if check.method == "model" %}; claims whose sources changed were judged by {{ check.judge }}, and code confirmed the words it quoted{% else %}; claims whose sources changed were checked by a word match, with no model{% endif %}. Version 1 is the report itself: this does not change it.</p>
+    {% if status == "stopped" %}<div class="ending" id="ending"><p><strong>Stopped before it finished.</strong> Claims it did not reach are marked “Not re-checked”.</p></div>{% endif %}
+    <p class="summary-line">{{ line }}</p>
+
+    <section id="changed" aria-labelledby="h-changed">
+      <h2 id="h-changed">What changed</h2>
+      {% if changed %}
+      <ul class="changes">
+        {% for r in changed %}
+        <li class="c-{{ r.change }}"><strong>{{ words[r.change] }}.</strong> {{ r.text }}
+          <span class="why">Before: {{ r.before.verdict }}{% if r.before.quote %}, on “{{ r.before.quote }}”{% endif %}. Now: {{ r.now.why }}</span>
+          {% for u in r.sources %}<span class="why addr">{{ u }}: {{ source_words.get(r.source_status.get(u), r.source_status.get(u)) }}</span>{% endfor %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p>Nothing the report rests on is different: no claim is weaker, unsupported or without its source.</p>
+      {% endif %}
+    </section>
+
+    <section id="claims" aria-labelledby="h-claims">
+      <h2 id="h-claims">Every claim</h2>
+      <details class="all-claims"{% if check.sentences | length <= 15 %} open{% endif %}>
+      <summary>{{ check.sentences | length }} claims, each with what its check said before and what it says now</summary>
+      <table class="register cites">
+        <thead><tr><th scope="col" class="num">#</th><th scope="col">Claim</th><th scope="col">Before</th><th scope="col">Now</th></tr></thead>
+        <tbody>
+        {% for r in check.sentences %}
+          <tr class="c-{{ r.change }}">
+            <td class="num">{{ r.index + 1 }}</td>
+            <td>{{ r.text | truncate(160) }}</td>
+            <td>{{ r.before.verdict }}</td>
+            <td><span class="vname">{{ words[r.change] }}</span><span class="why">{{ r.now.why }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </details>
+    </section>
+
+    <section id="sources" aria-labelledby="h-sources">
+      <h2 id="h-sources">Sources</h2>
+      <ol class="sources">
+        {% for src in check.sources %}
+        <li><a href="{{ src.url }}" rel="noopener noreferrer">{{ src.title or src.url }}</a>
+          <span class="meta">{{ source_words.get(src.status, src.status) }}{% if src.fetched_at %} · read {{ src.fetched_at[:16] | replace("T", " ") }} UTC{% endif %}</span>
+          <span class="type">{{ src.reason }}</span>
+          {% if src.old_hash or src.new_hash %}<span class="type hash">Text SHA-256 <code>{{ src.old_hash or "not recorded" }}</code> then; <code>{{ src.new_hash or "none" }}</code> now</span>{% endif %}
+          <span class="print-url">{{ src.url }}</span></li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section id="receipt" class="receipt" aria-labelledby="h-receipt">
+      <h2 id="h-receipt">How this was re-checked</h2>
+      <table class="register">
+        <tbody>
+          <tr><th>Report</th><td>run {{ check.of.run_id }}{% if check.of.report_started_at %}, researched {{ check.of.report_started_at[:10] }}{% endif %}; {{ summary.claims }} cited claims</td></tr>
+          <tr><th>Sources</th><td>{{ summary.sources_unchanged }} unchanged, {{ summary.sources_changed }} changed, {{ summary.sources_gone }} gone, {{ summary.sources_not_read }} not read{% if summary.sources > check.limits.max_sources %}; one re-check reads {{ check.limits.max_sources }}{% endif %}</td></tr>
+          <tr><th>Judged by</th><td>{% if check.method == "model" %}{{ check.judge }}, only for claims whose sources changed{% else %}no model: the words the check quoted before if they are still there, else a word match by code{% endif %}</td></tr>
+          {% if check.usage and check.usage.cost_usd is not none %}<tr><th>Cost</th><td>{{ check.usage.cost_usd | spend }}{% if hosted %} on your key{% endif %} ({{ check.usage.calls }} model calls)</td></tr>{% endif %}
+          <tr><th>Not done</th><td>It does not search again, so evidence that appeared since is not found: that needs a new run.</td></tr>
+        </tbody>
+      </table>
+      <p><a href="{{ root }}check">Check a draft, or re-check another report</a></p>
+    </section>
+  </article>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ root }}static/check.js" defer></script>{% endblock %}

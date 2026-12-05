@@ -436,6 +436,134 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _saved_run(args: argparse.Namespace) -> dict[str, Any] | int:
+    """The run to re-check as `deep-research export` writes it: from a JSON file (--from) or the database. An int is an exit code."""
+    import json
+    import sqlite3
+    from pathlib import Path
+
+    import psycopg
+
+    from .snapshot import export_run
+    from .service import dsn_from_env
+    from .store import open_store
+
+    if args.source:
+        try:
+            return json.loads(Path(args.source).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"Cannot read {args.source}: {getattr(exc, 'strerror', None) or exc}.", file=sys.stderr)
+            return 2
+    if not args.run_id:
+        print("Name the run to re-check (its id), or a run saved as JSON with --from FILE.", file=sys.stderr)
+        return 2
+    try:
+        store = open_store(dsn_from_env())
+    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
+        return _database_down(exc)
+    if store.run(args.run_id) is None:
+        print(f"There is no run {args.run_id} in this database.", file=sys.stderr)
+        return 2
+    return export_run(store, args.run_id)
+
+
+def _recheck_options(args: argparse.Namespace):
+    """The options for a re-check: the checker model if its key is set (or --no-model says not to), else the word match."""
+    import os
+
+    from .llm import has_credentials, make_llm
+    from .llm.factory import KEY_VARS, parse_spec
+    from .recheck import RecheckOptions
+
+    judge, judge_name = None, ""
+    if not args.no_model:
+        spec = args.checker or os.environ.get("DEEP_RESEARCH_CHECKER") or "anthropic:claude-haiku-5-5"
+        try:
+            provider, _ = parse_spec(spec)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return None
+        if has_credentials(provider):
+            judge, judge_name = (lambda: make_llm(spec)), spec
+        else:
+            print(f"No key for the checker ({spec}): set {' or '.join(KEY_VARS[provider])} to have a model judge the claims whose sources changed. "
+                  "This re-check uses the word match; pass --no-model to say so on purpose.", file=sys.stderr)
+    return RecheckOptions(max_sources=args.max_sources, judge=judge, judge_name=judge_name)
+
+
+def cmd_recheck(args: argparse.Namespace) -> int:
+    """Re-check a saved report: read every page it cites again and say which claims still stand."""
+    from pathlib import Path
+
+    from .recheck import RecheckError, has_changes, recheck, summary_line, to_csv, to_json, to_markdown
+    from .sqlite_store import SqliteStore
+
+    data = _saved_run(args)
+    if isinstance(data, int):
+        return data
+    options = _recheck_options(args)
+    if options is None:
+        return 2
+    try:
+        result = recheck(data, fetcher=check_fetcher(args.allow_private), store=SqliteStore(":memory:"), options=options)
+    except RecheckError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    text = {"md": to_markdown, "json": to_json, "csv": to_csv}[args.format](result)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"-> {args.out}", file=sys.stderr)
+    else:
+        print(text, end="")
+    print(summary_line(result["summary"]), file=sys.stderr)
+    return 1 if args.fail_on_change and has_changes(result) else 0
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    """Re-check a saved report and keep each re-check as the next version in a folder, never overwriting one.
+
+    Made to run from cron: it prints the digest only when something the report rests on differs from the last re-check,
+    so a mail from cron means a claim moved.
+    """
+    import json
+    import re
+    from pathlib import Path
+
+    from .recheck import RecheckError, has_changes, recheck, to_json, to_markdown
+    from .sqlite_store import SqliteStore
+
+    data = _saved_run(args)
+    if isinstance(data, int):
+        return data
+    options = _recheck_options(args)
+    if options is None:
+        return 2
+    folder = Path(args.dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    versions = sorted(int(m.group(1)) for f in folder.glob("recheck-v*.json") if (m := re.fullmatch(r"recheck-v(\d+)\.json", f.name)))
+    version = (versions[-1] if versions else 1) + 1
+    previous = json.loads((folder / f"recheck-v{versions[-1]}.json").read_text(encoding="utf-8")) if versions else None
+    if not (folder / "report-v1.json").exists():
+        (folder / "report-v1.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    try:
+        result = recheck(data, fetcher=check_fetcher(args.allow_private), store=SqliteStore(":memory:"), options=options, version=version)
+    except RecheckError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    (folder / f"recheck-v{version}.json").write_text(to_json(result), encoding="utf-8")
+    digest = to_markdown(result, previous)
+    (folder / f"recheck-v{version}.md").write_text(digest, encoding="utf-8")
+
+    def state(r: dict[str, Any] | None) -> dict[int, str]:
+        return {x["index"]: x["change"] for x in (r or {}).get("sentences", []) if x["change"] in ("weaker", "no_longer_supported", "source_gone")}
+
+    moved = state(result) != state(previous)
+    if args.always or (has_changes(result) and moved):
+        print(digest, end="")
+    print(f"version {version} -> {folder}/recheck-v{version}.md", file=sys.stderr)
+    return 1 if args.fail_on_change and has_changes(result) else 0
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     from .service import deps_from_env
 
@@ -484,7 +612,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     if run["status"] not in FINISHED:
         print(f"Run {run['id']} is still {STATUS_WORDS.get(run['status'], run['status'])}; export it once it is done, stopped or failed.", file=sys.stderr)
         return 2
-    if fmt in ("md", *EXPORT_PACK):
+    if fmt != "json":
         from .exportpack import ExportError, build
         from .pages import run_markdown
 
@@ -599,12 +727,31 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--allow-private", action="store_true", help="also read addresses on this machine or its private network (refused by default)")
     chk.add_argument("--strict", action="store_true", help="exit 1 unless every citation is supported and every figure is cited (for CI)")
     chk.set_defaults(func=cmd_check)
+    for name, func, text in (
+        ("recheck", cmd_recheck, "re-check a saved report: read every page it cites again, and say which claims still stand"),
+        ("watch", cmd_watch, "re-check a saved report on a schedule (cron): each re-check is kept as the next version, and the digest is printed only when a claim moved"),
+    ):
+        rc = sub.add_parser(name, help=text)
+        rc.add_argument("run_id", nargs="?", help="the run's id (omit with --from)")
+        rc.add_argument("--from", dest="source", help="a run saved as JSON (`deep-research export RUN_ID --out run.json`): no database needed")
+        rc.add_argument("--checker", help="the model that judges claims whose sources changed, as provider:model (default DEEP_RESEARCH_CHECKER, else Claude Haiku 5.5 if its key is set)")
+        rc.add_argument("--no-model", action="store_true", help="use the word match only, even if a key is set")
+        rc.add_argument("--max-sources", type=int, default=30, help="pages read again (default 30)")
+        rc.add_argument("--allow-private", action="store_true", help="read pages on your own network too (default: public addresses only)")
+        rc.add_argument("--fail-on-change", action="store_true", help="exit 1 if any claim is weaker, unsupported or without its source")
+        if name == "recheck":
+            rc.add_argument("--format", choices=["md", "json", "csv"], default="md")
+            rc.add_argument("--out", help="write here instead of standard output")
+        else:
+            rc.add_argument("--dir", required=True, help="the folder that keeps report-v1.json and recheck-v2.json, recheck-v2.md, recheck-v3.json, ...")
+            rc.add_argument("--always", action="store_true", help="print the digest every time, not only when a claim moved")
+        rc.set_defaults(func=func)
     ingest = sub.add_parser("ingest", help="fetch and store pages")
     ingest.add_argument("urls", nargs="+")
     ingest.set_defaults(func=cmd_ingest)
     export = sub.add_parser("export", help="write a finished or stopped run as JSON, or as a file to keep: one HTML file, Word, BibTeX, RIS, a claims CSV or Markdown")
     export.add_argument("run_id", nargs="?", help="the run's id (omit with --from)")
-    export.add_argument("--format", choices=["json", "md", *EXPORT_PACK], default="json", help="json (default: everything the page needs), md, html, docx, bib, ris or csv")
+    export.add_argument("--format", choices=["md", *EXPORT_PACK], default="json", help="json (default: everything the page needs), md, html, docx, bib, ris or csv")
     export.add_argument("--from", dest="source", help="a run already exported as JSON: build the file from it, with no database")
     export.add_argument("--out", default="-", help="the file to write (default: standard output)")
     export.set_defaults(func=cmd_export)

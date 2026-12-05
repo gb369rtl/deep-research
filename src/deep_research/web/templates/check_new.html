@@ -32,6 +32,14 @@
     </div>
   </form>
 
+  <form class="ask recheck-form" id="recheck-form" method="post" action="{{ root }}rechecks" enctype="multipart/form-data">
+    <h2 id="h-recheck">Re-check a saved report</h2>
+    <p class="lede">Is a report still true? Choose the <code>run.json</code> of a report this tool made (under Export on its page, or <code>deep-research export RUN_ID</code>). Every page it cited is read again; a claim whose sources are unchanged keeps its earlier check, and a claim whose source changed or went is checked again against what the source says now. The result is a new version, and the report is not changed. {% if hosted %}A word match here; send a key with the API for a model's judgement. {% endif %}It does not search again, so evidence that appeared since is not found.</p>
+    <p class="file-row"><input type="file" id="run-file" name="file" accept=".json,application/json" aria-label="The saved report, run.json" required></p>
+    <p class="form-error" role="alert" id="recheck-error"{% if not recheck_error %} hidden{% endif %}>{{ recheck_error }}</p>
+    <div class="ask-actions"><button type="submit" id="recheck-start">Re-check the report</button></div>
+  </form>
+
   <section class="colophon" aria-labelledby="h-how">
     <h2 id="h-how" class="label">What it does</h2>
     <table class="register">

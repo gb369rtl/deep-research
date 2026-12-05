@@ -45,6 +45,7 @@ FORMATS: dict[str, tuple[str, str]] = {
     "bib": ("sources.bib", "application/x-bibtex; charset=utf-8"),
     "ris": ("sources.ris", "application/x-research-info-systems; charset=utf-8"),
     "csv": ("claims.csv", "text/csv; charset=utf-8"),
+    "json": ("run.json", "application/json; charset=utf-8"),  # the whole run, to re-check it later (recheck.py) or to render it again (replay.py)
 }
 
 
@@ -485,6 +486,12 @@ def build(store: Any, run: dict[str, Any], kind: str) -> tuple[bytes, str, str]:
         data = to_bibtex(sources_of(report, cited)).encode("utf-8")
     elif kind == "ris":
         data = to_ris(sources_of(report, cited)).encode("utf-8")
+    elif kind == "json":
+        import json
+
+        from .snapshot import export_run
+
+        data = (json.dumps(export_run(store, run["id"]), ensure_ascii=False, indent=1) + "\n").encode("utf-8")
     else:
         data = ("﻿" + to_csv(report, cited)).encode("utf-8")  # a byte-order mark, so a spreadsheet reads the accents
     return data, media, name
