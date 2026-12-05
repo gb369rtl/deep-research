@@ -265,7 +265,9 @@ def _constraints(body: Mapping[str, Any]) -> tuple[str, ...] | None:
     """The constraints the person sent (a list, or text with one per line); None when they sent none, so the supervisor's stand."""
     if "constraints" not in body or body.get("constraints") is None:
         return None
-    raw = [" ".join(c.split()) for c in _items(body.get("constraints")) if c.strip()]
+    given = body.get("constraints")
+    lines = given.split("\n") if isinstance(given, str) else [str(c) for c in given]  # one constraint a line: a comma stays inside one
+    raw = [" ".join(c.split()) for c in lines if c.strip()]
     if any(len(c) > MAX_CONSTRAINT_CHARS for c in raw):
         raise OptionsError(f"Keep each constraint under {MAX_CONSTRAINT_CHARS} characters.")
     out = tuple(dict.fromkeys(raw))

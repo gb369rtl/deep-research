@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..llm import LLM, Usage, UserMessage
+from ..options import MAX_CONSTRAINT_CHARS, MAX_CONSTRAINTS
 from .searcher import SearchBudget
 
 
@@ -33,7 +34,9 @@ You plan research. Restate the user's question precisely, then decide how much r
 If the question is ambiguous in a way that would change the research, write one clarifying question; otherwise leave it empty.
 
 Decide whether the question is contested: informed sources disagree on the answer, or it asks for a judgement on a disputed matter (policy, health, economic or social effects, safety, "is X good or bad", "does X work"). A plain factual lookup is not contested.
-Whatever you decide, write one sub-question that would find the strongest evidence against the most likely answer, specific enough for a searcher to act on. If the question is contested, that sub-question is searched too."""
+Whatever you decide, write one sub-question that would find the strongest evidence against the most likely answer, specific enough for a searcher to act on. If the question is contested, that sub-question is searched too.
+
+List the constraints the question states: requirements an answer must meet, as short phrases in the question's own words ("remote", "under $20", "available in the UK", "published this year"). A constraint is a condition on the answer, not the topic and not a preference. Leave the list empty when the question states none."""
 
 SCOPE_SCHEMA = {
     "type": "object",
@@ -43,8 +46,9 @@ SCOPE_SCHEMA = {
         "clarifying_question": {"type": "string"},
         "contested": {"type": "boolean"},
         "against": {"type": "string"},
+        "constraints": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["restated", "tier", "clarifying_question", "contested", "against"],
+    "required": ["restated", "tier", "clarifying_question", "contested", "against", "constraints"],
     "additionalProperties": False,
 }
 
@@ -70,6 +74,7 @@ class Scope:
     usage: Usage
     contested: bool = False  # informed sources disagree on the answer
     against: str = ""  # a sub-question that looks for the strongest evidence against the likely answer
+    constraints: list[str] = field(default_factory=list)  # what the question requires of an answer ("remote", "under $20")
 
 
 def default_against(question: str) -> str:
@@ -82,7 +87,9 @@ def scope(llm: LLM, question: str, effort: str | None = "medium") -> Scope:
     tier = data.get("tier") if data.get("tier") in TIERS else "comparative"
     restated = str(data.get("restated") or question)
     against = str(data.get("against") or "").strip() or default_against(restated)
-    return Scope(restated, tier, str(data.get("clarifying_question") or ""), resp.usage, data.get("contested") is True, against)
+    raw = data.get("constraints")
+    constraints = list(dict.fromkeys(" ".join(str(c).split())[:MAX_CONSTRAINT_CHARS] for c in raw if str(c).strip()))[:MAX_CONSTRAINTS] if isinstance(raw, list) else []
+    return Scope(restated, tier, str(data.get("clarifying_question") or ""), resp.usage, data.get("contested") is True, against, constraints)
 
 
 def plan(llm: LLM, question: str, tier: str, effort: str | None = "medium") -> tuple[list[str], Usage]:

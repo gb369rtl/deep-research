@@ -152,8 +152,16 @@ def released_words(check: dict[str, Any]) -> str:
     return f"{r['facts']} facts, all supported by their cited passages; {check['removed']} removed after {check['rounds']} repair rounds"
 
 
+def split_unconfirmed(report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """What is under Not confirmed: the sentences whose passage did not support them, and those code removed for a rule the person set."""
+    rows = report.get("could_not_confirm") or []
+    return [c for c in rows if not c.get("by_rule")], [c for c in rows if c.get("by_rule")]
+
+
 def unconfirmed_why(c: dict[str, Any]) -> str:
     """Why a sentence is under Not confirmed: the checker's reason, and, when the run stopped first, that it was not repaired."""
+    if c.get("by_rule"):
+        return c.get("why") or ""
     if c.get("stopped"):
         return "; ".join(x for x in (str(c.get("reason") or "").strip().rstrip("."), c.get("why")) if x)
     return c.get("reason") or c.get("why") or ""
@@ -216,9 +224,13 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], st
     out += ["## Not confirmed", ""]
     if report.get("not_found"):
         out += ["Searched for, not found:", ""] + [f"- {esc(x)}" for x in report["not_found"]] + [""]
-    if report.get("could_not_confirm"):
+    failed, by_rule = split_unconfirmed(report)
+    if failed:
         out += ["Found, but the cited passage did not support it:", ""]
-        out += [f"- ~~{esc(c['text'])}~~ ({esc(unconfirmed_why(c))})" for c in report["could_not_confirm"]] + [""]
+        out += [f"- ~~{esc(c['text'])}~~ ({esc(unconfirmed_why(c))})" for c in failed] + [""]
+    if by_rule:
+        out += ["Taken out by code because of a rule you set (your sources, your dates or your constraints):", ""]
+        out += [f"- ~~{esc(c['text'])}~~ ({esc(unconfirmed_why(c))})" for c in by_rule] + [""]
     if not report.get("not_found") and not report.get("could_not_confirm"):
         out += ["Nothing: every planned point was found, and every sentence passed its check.", ""]
 
@@ -238,6 +250,11 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], st
         out.append(f"- Estimated before the search: about {money(opts.estimate[0])}, up to {money(opts.estimate[1])} at the full budget.")
     if opts.spend_cap_usd:
         out.append(f"- Spend cap: {money(opts.spend_cap_usd)}.")
+    if report.get("constraints"):
+        c = report["constraints"]
+        doubts = f"; {c['doubts']} doubts left where the model could not quote the words, so nothing was moved" if c["doubts"] else ""
+        unfinished = f". Not finished: {c['skipped']}" if c["skipped"] else ""
+        out.append(f"- Constraints: tested against {'; '.join(esc(x) for x in c['list'])}: {c['tested']} sentences tested, {c['removed']} moved under Not confirmed for conflicting with one (a model judged, and code confirmed the words it quoted){doubts}{unfinished}.")
     if report.get("recency"):
         r = report["recency"]
         undated = f", and {len(r['undated'])} cited {'page has' if len(r['undated']) == 1 else 'pages have'} no date, so the window could not be applied" if r["undated"] else ""

@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 
-from .agents import supervisor as sup
+from .agents import constraints, supervisor as sup
 from .fetch.fetcher import Fetcher
 from .graph import Deps
 from .llm import ScriptedLLM, ToolResultsMessage, Turn
@@ -160,6 +160,8 @@ def writer_turn(req):
 
 
 def checker_turn(req):
+    if req.system == constraints.SYSTEM:  # the constraint pass: the invented sample breaks no requirement, and this model says so
+        return Turn(text=json.dumps({"violations": []}))
     text = req.messages[0].text
     claim = text.split("Claim: ", 1)[1].split("\n\nPassages:", 1)[0].strip().rstrip(".")
     found = claim in text.split("\n\nPassages:", 1)[1]

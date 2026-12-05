@@ -123,6 +123,13 @@
       </div>
     </section>
 
+    <section aria-labelledby="h-constraints" class="choices" id="constraints-section">
+      <h2 id="h-constraints">Constraints</h2>
+      <label class="cap-label" for="constraints">What the answer must meet, one a line</label>
+      <textarea id="constraints" rows="3" spellcheck="false" placeholder="remote&#10;under $20" aria-describedby="constraints-hint">{{ options.constraints | join("\n") }}</textarea>
+      <p class="hint" id="constraints-hint">{% if options.constraints and not options.constraints_set %}The supervisor read these in the question. {% endif %}After the citation check, every fact is tested against them: a model reads each sentence and the passages it cites and names the ones that break a constraint, with the exact words; code confirms those words are there, and a confirmed conflict moves the sentence under Not confirmed. Leave it empty to test nothing. The test costs about one checker call for every eight sentences, which the estimate below does not include.</p>
+    </section>
+
     <section aria-labelledby="h-recency" class="choices" id="recency">
       <h2 id="h-recency">Recency</h2>
       <label class="cap-label" for="published-after">Only sources published or updated since</label>
@@ -350,9 +357,14 @@
       <p class="label">Searched for, not found</p>
       <ul>{% for x in report.not_found %}<li>{{ x }}</li>{% endfor %}</ul>
       {% endif %}
-      {% if report.could_not_confirm %}
+      {% set failed = report.could_not_confirm | rejectattr("by_rule") | list %}{% set by_rule = report.could_not_confirm | selectattr("by_rule") | list %}
+      {% if failed %}
       <p class="label">Found, but the cited passage did not support it</p>
-      <ul>{% for c in report.could_not_confirm %}<li><span class="struck">{{ c.text }}</span> <span class="why">{{ unconfirmed_why(c) }}</span></li>{% endfor %}</ul>
+      <ul>{% for c in failed %}<li><span class="struck">{{ c.text }}</span> <span class="why">{{ unconfirmed_why(c) }}</span></li>{% endfor %}</ul>
+      {% endif %}
+      {% if by_rule %}
+      <p class="label">Taken out by code because of a rule you set (your sources, your dates or your constraints)</p>
+      <ul>{% for c in by_rule %}<li><span class="struck">{{ c.text }}</span> <span class="why">{{ unconfirmed_why(c) }}</span></li>{% endfor %}</ul>
       {% endif %}
       {% if not report.not_found and not report.could_not_confirm %}<p>Nothing: every planned point was found, and every sentence passed its check.</p>{% endif %}
     </section>
@@ -400,6 +412,7 @@
           {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
           {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
           {% if report.sources_rule %}{% set rule = report.sources_rule %}<tr><th>Cited only</th><td>{{ "your" if rule.mode == "files" else "the" }} {{ rule.sources }} {{ ("file" if rule.sources == 1 else "files") if rule.mode == "files" else ("page you listed" if rule.sources == 1 else "pages you listed") }}, checked by code at the end: {{ rule.rejected_citations }} {{ "citation" if rule.rejected_citations == 1 else "citations" }} of anything else removed{% if rule.mode == "files" %}, and {{ rule.uncited_facts_removed }} uncited {{ "figure" if rule.uncited_facts_removed == 1 else "figures or findings" }}{% endif %}</td></tr>{% endif %}
+          {% if report.constraints %}{% set con = report.constraints %}<tr><th>Constraints</th><td>Tested against: {{ con.list | join("; ") }}. {{ con.tested }} {{ "sentence" if con.tested == 1 else "sentences" }} tested; {{ con.removed }} moved under Not confirmed for conflicting with one (a model judged, and code confirmed the words it quoted){% if con.doubts %}; {{ con.doubts }} {{ "doubt" if con.doubts == 1 else "doubts" }} left where the model could not quote the words, so nothing was moved{% endif %}{% if con.skipped %}. Not finished: {{ con.skipped }}{% endif %}</td></tr>{% endif %}
           {% if report.recency %}{% set rec = report.recency %}<tr><th>Recency</th><td>Only sources published or updated since {{ rec.after }}, checked by code: {{ rec.removed }} {{ "sentence or disagreement" if rec.removed == 1 else "sentences and disagreements" }} that rested only on older sources removed; {{ rec.dated }} cited {{ "page has" if rec.dated == 1 else "pages have" }} a date{% if rec.undated %}, and {{ rec.undated | length }} {{ "has" if rec.undated | length == 1 else "have" }} none, so the window could not be applied to {{ "it" if rec.undated | length == 1 else "them" }}{% endif %}{% if rec.old_cited %}; {{ rec.old_cited }} older {{ "page is" if rec.old_cited == 1 else "pages are" }} still cited beside a newer source{% endif %}</td></tr>{% endif %}
           {% if report.stale %}<tr><th>Possibly out of date</th><td>The question asks for what is true now, and {{ report.stale | length }} cited {{ "page is" if report.stale | length == 1 else "pages are" }} more than two years old: {% for s in report.stale %}{{ s.title }} ({{ s.date }}){% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>

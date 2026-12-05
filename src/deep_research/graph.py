@@ -172,7 +172,11 @@ def build_graph(
         s = supervisor.scope(deps.model(state["run_id"], "supervisor"), state["question"])
         # The supervisor's judgement of whether the question is contested, and its sub-question against the likely answer.
         held = RunOptions.from_dict(state.get("options"))
-        opts = replace(held, judged=s.contested, against=held.against or s.against).to_dict()
+        opts = replace(
+            held, judged=s.contested, against=held.against or s.against,
+            # The constraints the supervisor read in the question, unless the person already chose theirs (the command line does).
+            constraints=held.constraints if held.constraints_set else tuple(s.constraints),
+        ).to_dict()
         deps.store.update_run(state["run_id"], tier=s.tier, status="planning", options=opts)
         deps.notify(state["run_id"], "scope", {"tier": s.tier, "restated": s.restated, "contested": s.contested})
         usage = deps.spend(state["run_id"], [usage_row("supervisor", s.usage)])
@@ -197,7 +201,7 @@ def build_graph(
         held = RunOptions.from_dict(state.get("options"))
         chosen = RunOptions.from_dict(options) if options is not None else held
         # The supervisor's judgement stays on record; the person's choice of whether to look for evidence against wins.
-        opts = replace(chosen, judged=held.judged, against=chosen.against or held.against)
+        opts = replace(chosen, judged=held.judged, against=chosen.against or held.against, constraints=chosen.constraints if chosen.constraints_set else held.constraints)
         deps.meter(state["run_id"]).cap = opts.spend_cap_usd
         deps.store.update_run(state["run_id"], plan=subs, options=opts.to_dict())
         return {"plan": subs, "options": opts.to_dict()}
