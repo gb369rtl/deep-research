@@ -108,3 +108,63 @@ def test_a_page_that_names_another_as_its_original_needs_only_half_its_words_the
     rewritten = shingles(" ".join(STORY[:2] + ["A paragraph the aggregator wrote itself, about its own readers and their views on water.", "Another paragraph of its own, longer than the first, on reservoirs elsewhere in the country and their levels."]))
     assert not are_copies(story, rewritten) and are_copies(story, rewritten, named=True)
     assert not are_copies(story, shingles("A home page with a list of headlines and nothing else in common."), named=True)
+
+
+def long_document(seed: int, paragraphs: int) -> str:
+    """A long text of distinct paragraphs, about 200 words each, so it splits into one passage per paragraph."""
+    import random
+
+    rng = random.Random(seed)
+    vocab = [f"term{i}" for i in range(4000)]
+    return "\n\n".join(" ".join(rng.choice(vocab) for _ in range(200)) + "." for _ in range(paragraphs))
+
+
+def test_merging_the_copies_of_large_documents_takes_linear_work(store, monkeypatch):
+    """Two 2 MB files with the same text took 80 s: every passage of a copy was compared with every passage of the original, tokenising each again."""
+    import re
+    import time
+
+    from deep_research import copies
+    from deep_research.fetch.fetcher import FetchResult
+
+    paragraphs = 240
+    text = long_document(7, paragraphs)
+    appended = text + "\n\nThis document first appeared in the project archive and is republished here with permission."
+    reworded = "\n\n".join(f"{paragraph} Reworded for this edition." for paragraph in text.split("\n\n"))  # no passage has the original's text
+    run_id = "run-large-copies"
+    store.create_run(run_id, "q", {})
+    ids = {}
+    for name, body in (("original.txt", text), ("copy.txt", text), ("copy-with-a-note.txt", appended), ("reworded.txt", reworded)):
+        stored = store.save_page(FetchResult(f"upload://{name}", f"upload://{name}", "ok", "text/plain", name, body, None, None))
+        store.link_page(run_id, stored.id)
+        ids[name] = store.passages_of_page(stored.id)
+    assert len(ids["original.txt"]) == paragraphs
+
+    calls = 0
+    real = copies._WORD
+
+    class Counting:
+        def findall(self, s):
+            nonlocal calls
+            calls += 1
+            return real.findall(s)
+
+    monkeypatch.setattr(copies, "_WORD", Counting())
+    started = time.monotonic()
+    remap, found = copies.merge_copies(store, run_id)
+    elapsed = time.monotonic() - started
+    monkeypatch.setattr(copies, "_WORD", re.compile(r"\w+"))
+
+    [group] = found
+    assert {c["url"] for c in group["copies"]} == {"upload://copy.txt", "upload://copy-with-a-note.txt", "upload://reworded.txt"} and group["url"] == "upload://original.txt"
+    # Every passage of the identical copy maps to the passage of the original with the same text, in order.
+    assert [remap[p] for p in ids["copy.txt"]] == ids["original.txt"]
+    # The copy with a note maps its passages the same way; the note's own passage goes to some passage of the original.
+    assert [remap[p] for p in ids["copy-with-a-note.txt"][:paragraphs]] == ids["original.txt"]
+    assert remap[ids["copy-with-a-note.txt"][-1]] in ids["original.txt"]
+    # Even when no passage has the original's text, each maps to the one it was reworded from.
+    assert [remap[p] for p in ids["reworded.txt"]] == ids["original.txt"]
+    # Work grows with the number of passages, not with their product: each of four documents of 240 passages is tokenised about once
+    # (shingling the pages, the original's passages, and the passages of the copies that matched no passage exactly).
+    assert calls <= 6 * paragraphs, f"{calls} tokenisations for {4 * paragraphs} passages"
+    assert elapsed < 10, f"{elapsed:.1f} s"

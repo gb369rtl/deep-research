@@ -16,6 +16,7 @@ original.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -29,9 +30,12 @@ MIN_RATIO = 0.5  # the shorter text is at least this share of the longer
 _WORD = re.compile(r"\w+")
 
 
-def shingles(text: str, n: int = SHINGLE) -> set[int]:
-    words = _WORD.findall(text.lower())
+def _sequences(words: list[str], n: int = SHINGLE) -> set[int]:
     return {hash(tuple(words[i : i + n])) for i in range(max(len(words) - n + 1, 1))}
+
+
+def shingles(text: str, n: int = SHINGLE) -> set[int]:
+    return _sequences(_WORD.findall(text.lower()), n)
 
 
 def similarity(a: set[int], b: set[int]) -> float:
@@ -98,9 +102,43 @@ def original(group: list[dict[str, Any]]) -> tuple[dict[str, Any], str]:
     return first, "it was read first; no copy names an original or an earlier date"
 
 
-def _closest(texts: dict[int, str], text: str) -> int:
-    words = set(_WORD.findall(text.lower()))
-    return max(texts, key=lambda pid: len(words & set(_WORD.findall(texts[pid].lower()))))
+class _Passages:
+    """An original's passages, each tokenised once, to find the one a copy's passage matches.
+
+    Matching every passage of a copy against every passage of the original
+    re-read the whole original for each one (80 s for two identical 2 MB
+    files). Now a passage with the same text maps straight to it; any other
+    is compared only with the few passages that share the most five-word
+    sequences with it, and with all of them only when it shares none.
+    """
+
+    CANDIDATES = 5  # passages compared word by word
+    COMMON = 32  # a sequence found in more passages than this (boilerplate) does not point to one
+
+    def __init__(self, texts: dict[int, str]):
+        self.exact: dict[str, int] = {}
+        self.words: dict[int, frozenset[str]] = {}
+        self.where: dict[int, list[int]] = {}
+        for pid, text in texts.items():
+            self.exact.setdefault(text, pid)
+            tokens = _WORD.findall(text.lower())
+            self.words[pid] = frozenset(tokens)
+            for h in _sequences(tokens):
+                self.where.setdefault(h, []).append(pid)
+
+    def closest(self, text: str) -> int:
+        """The passage with the same text; failing that, the one with the most words in common among those sharing the most sequences."""
+        if text in self.exact:
+            return self.exact[text]
+        tokens = _WORD.findall(text.lower())
+        words = set(tokens)
+        votes: Counter[int] = Counter()
+        for h in _sequences(tokens):
+            ids = self.where.get(h, ())
+            if len(ids) <= self.COMMON:
+                votes.update(ids)
+        candidates = sorted(pid for pid, _ in votes.most_common(self.CANDIDATES)) or list(self.words)
+        return max(candidates, key=lambda pid: len(words & self.words[pid]))
 
 
 def merge_copies(store: Store, run_id: str) -> tuple[dict[int, int], list[dict[str, Any]]]:
@@ -112,11 +150,12 @@ def merge_copies(store: Store, run_id: str) -> tuple[dict[int, int], list[dict[s
         keep_texts = {r["id"]: r["text"] for r in store.passages(store.passages_of_page(keep["id"])).values()}
         if not keep_texts:
             continue
+        target = _Passages(keep_texts)
         for p in group:
             if p is keep:
                 continue
             for pid, row in store.passages(store.passages_of_page(p["id"])).items():
-                remap[pid] = _closest(keep_texts, row["text"])
+                remap[pid] = target.closest(row["text"])
         found.append({
             "page_id": keep["id"], "url": keep["url"], "why": why,
             "copies": [{"page_id": p["id"], "url": p["url"], "title": p.get("title") or p["url"]} for p in group if p is not keep],
