@@ -213,6 +213,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
             {
                 "sources": {"mode": mode, "urls": args.sources or [], "files": list(range(1, len(pages) + 1)), "allow": args.allow or [], "deny": args.deny or []},
                 "prefer": args.prefer or [], "avoid": args.avoid or [], "contested": args.contested, "spend_cap_usd": args.spend_cap,
+                "published_after": args.since, "constraints": args.constraint,
             },
             web_search=cfg.web_search,
         )
@@ -693,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")
     ask.add_argument("--prefer", nargs="+", metavar="TYPE", help="source types to open first: official, research, news, reference, company, blog, forum, unknown")
     ask.add_argument("--avoid", nargs="+", metavar="TYPE", help="source types a web search does not read")
+    ask.add_argument("--constraint", action="append", metavar="TEXT", help="a requirement the answer must meet, such as 'remote' or 'under $20' (repeat it); every fact is tested against them after the citation check, and a conflict moves it under Not confirmed")
+    ask.add_argument("--since", metavar="DATE", help="read only sources published or updated since this date (2025, 2025-03 or 2025-03-18); code removes what rests on older ones")
     ask.add_argument(
         "--contested", action=argparse.BooleanOptionalAction, default=None,
         help="look (or, with --no-contested, do not look) for evidence against the likely answer; by default the supervisor decides",

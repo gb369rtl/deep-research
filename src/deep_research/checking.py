@@ -11,8 +11,10 @@ finished still releases its report, with what passed; it stays a stopped run.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any
 
 from langgraph.graph import END, StateGraph
@@ -20,7 +22,7 @@ from langgraph.graph import END, StateGraph
 from .agents.checker import check_all, repair
 from .costs import RunStopped
 from .graph import Deps, State, usage_row
-from .options import RunOptions
+from .options import RunOptions, source_date
 
 MAX_CITATIONS = 3
 
@@ -39,10 +41,13 @@ def _rates(verdicts: list[str]) -> dict[str, Any]:
     }
 
 
-def _unconfirmed(sentence: dict[str, Any], why: str, *, stopped: bool = False) -> dict[str, Any]:
+def _unconfirmed(sentence: dict[str, Any], why: str, *, stopped: bool = False, by_rule: bool = False) -> dict[str, Any]:
+    """A sentence listed under Not confirmed. `by_rule`: code removed it for a rule the person set (their sources, their window, their constraints),
+    not because its passage failed the check, so the checker's reason is not the reason shown."""
     check = sentence.get("check") or {}
     row = {"text": sentence["text"], "claim": sentence["claim"], "passage_ids": sentence["passage_ids"], "verdict": check.get("verdict"), "reason": check.get("reason"), "why": why}
-    return (row | {"stopped": True}) if stopped else row
+    row = (row | {"stopped": True}) if stopped else row
+    return (row | {"by_rule": True}) if by_rule else row
 
 
 def not_repaired(by: str, *, rewritten: bool = False) -> str:
@@ -214,11 +219,11 @@ def enforce_sources(store: Any, draft: dict[str, Any], allowed_pages: list[int],
     for s in draft["sentences"]:
         if s.get("kind") == "fact" and not set(s.get("passage_ids") or []) <= allowed:
             rejected += 1
-            removed.append(_unconfirmed(s, f"it cited something outside {where}, so code removed it"))
+            removed.append(_unconfirmed(s, f"it cited something outside {where}, so code removed it", by_rule=True))
             continue
         if files and s.get("kind") != "fact" and _is_fact(s.get("text", "")):
             uncited += 1
-            removed.append(_unconfirmed({**s, "claim": s.get("text", "")}, "it states a figure or a finding but cites none of your files, so code removed it"))
+            removed.append(_unconfirmed({**s, "claim": s.get("text", "")}, "it states a figure or a finding but cites none of your files, so code removed it", by_rule=True))
             continue
         kept.append(s)
     disagreements = [d for d in draft.get("disagreements") or [] if all(set(p["passage_ids"]) <= allowed for p in d.get("positions", []))]
@@ -226,6 +231,106 @@ def enforce_sources(store: Any, draft: dict[str, Any], allowed_pages: list[int],
     if files:
         rule["uncited_facts_removed"] = uncited
     return {**draft, "sentences": kept, "could_not_confirm": removed, "disagreements": disagreements}, rule
+
+
+def enforce_recency(store: Any, draft: dict[str, Any], after: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """In a run with a recency window, remove what rests only on sources dated before it. Code, after every model.
+
+    A source counts as dated by the later of its published and modified dates. A fact leaves the report, and is listed
+    under Not confirmed, when every passage it cites is on a dated page older than `after`; a fact that also cites a
+    newer or undated source stays. A disagreement loses a side that rests only on older sources, so it goes. A page
+    with no date cannot be judged: it is flagged (`undated`), not removed.
+    """
+    ids = {int(p) for s in draft["sentences"] for p in s.get("passage_ids") or []}
+    ids |= {int(p) for d in draft.get("disagreements") or [] for pos in d.get("positions", []) for p in pos["passage_ids"]}
+    rows = store.passages(ids)
+    day = {pid: source_date(r.get("published_date"), r.get("modified_date")) for pid, r in rows.items()}
+    old = lambda pids: bool(pids) and all(day.get(int(p)) is not None and day[int(p)] < after for p in pids)  # noqa: E731
+    kept, removed, n = [], list(draft.get("could_not_confirm") or []), 0
+    for s in draft["sentences"]:
+        if s.get("kind") == "fact" and old(s.get("passage_ids") or []):
+            n += 1
+            oldest = min(day[int(p)] for p in s["passage_ids"])
+            removed.append(_unconfirmed(s, f"every source it cites is older than your window (dated {oldest}, before {after}), so code removed it", by_rule=True))
+            continue
+        kept.append(s)
+    disagreements = [d for d in draft.get("disagreements") or [] if not any(old(pos["passage_ids"]) for pos in d.get("positions", []))]
+    n += len(draft.get("disagreements") or []) - len(disagreements)
+    cited = {int(p) for s in kept for p in s.get("passage_ids") or []} | {int(p) for d in disagreements for pos in d.get("positions", []) for p in pos["passage_ids"]}
+    pages: dict[int, dict[str, Any]] = {}
+    for pid in sorted(cited):
+        r = rows.get(pid)
+        if r is not None:
+            pages.setdefault(r["page_id"], {"url": r["url"], "title": r.get("title") or r["url"], "date": day[pid]})
+    rule = {
+        "after": after, "removed": n, "dated": sum(1 for p in pages.values() if p["date"]),
+        "undated": [{"url": p["url"], "title": p["title"]} for p in pages.values() if not p["date"]],
+        "old_cited": sum(1 for p in pages.values() if p["date"] and p["date"] < after),
+    }
+    return {**draft, "sentences": kept, "could_not_confirm": removed, "disagreements": disagreements}, rule
+
+
+def apply_constraints(draft: dict[str, Any], tested: list[int], constraints: list[str], result: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Move the sentences the constraint pass confirmed as breaking a constraint under Not confirmed. `tested` holds the draft positions of the sentences it read, in order."""
+    first: dict[int, Any] = {}
+    for v in result.violations:
+        first.setdefault(v.index, v)
+    moved = {tested[i]: v for i, v in first.items() if 0 <= i < len(tested)}
+    kept, removed = [], list(draft.get("could_not_confirm") or [])
+    for i, s in enumerate(draft["sentences"]):
+        if i in moved:
+            v = moved[i]
+            removed.append(_unconfirmed(s, f"it conflicts with your constraint “{v.constraint}”: {v.reason.rstrip('.')} (the words: “{v.quote}”)", by_rule=True))
+            continue
+        kept.append(s)
+    rule = {"list": list(constraints), "tested": len(tested), "removed": len(moved), "doubts": len(result.doubts), "calls": result.calls, "skipped": result.skipped}
+    return {**draft, "sentences": kept, "could_not_confirm": removed, "constraints": rule}, rule
+
+
+def constraint_pass(deps: Deps, run_id: str, draft: dict[str, Any], constraints: tuple[str, ...]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """After the citation check: test every fact of the main report against the question's constraints. Its usage is the checker's."""
+    from .agents.constraints import ConstraintResult, check_constraints
+
+    sentences = draft["sentences"]
+    tested = [i for i, s in enumerate(sentences) if s.get("kind") == "fact" and s.get("part") != "against" and s.get("passage_ids")]
+    rows = deps.store.passages({int(p) for i in tested for p in sentences[i]["passage_ids"]})
+    items = [(sentences[i]["text"], {int(p): rows[int(p)]["text"] for p in sentences[i]["passage_ids"] if int(p) in rows}) for i in tested]
+    if not items:
+        result = ConstraintResult()
+    elif deps.stopping(run_id):
+        result = ConstraintResult(skipped="the run was stopped before the constraint pass")
+    else:
+        result = check_constraints(lambda: deps.model(run_id, "checker"), list(constraints), items)
+    draft, _ = apply_constraints(draft, tested, list(constraints), result)
+    return draft, [usage_row("checker", u) for u in result.usage]
+
+
+_NOW = re.compile(
+    r"\b(latest|current|currently|recent|recently|today|now|nowadays|up[- ]to[- ]date|this (?:year|month|week|quarter)|as of|newest|right now|these days)\b", re.I,
+)
+STALE_DAYS = 730  # two years
+
+
+def time_sensitive(question: str, today: date | None = None) -> bool:
+    """The question asks for what is true now: it says so, or names this year or the one before."""
+    today = today or date.today()
+    if _NOW.search(question):
+        return True
+    return any(int(y) >= today.year - 1 for y in re.findall(r"\b(20\d\d)\b", question))
+
+
+def stale_sources(store: Any, question: str, sentences: list[dict[str, Any]], today: date | None = None) -> list[dict[str, Any]]:
+    """On a question that asks for what is true now, the cited pages dated more than two years back. Nothing is removed: they are flagged."""
+    if not time_sensitive(question, today):
+        return []
+    cutoff = ((today or date.today()) - timedelta(days=STALE_DAYS)).isoformat()
+    ids = {int(p) for s in sentences if s.get("kind") == "fact" for p in s.get("passage_ids") or []}
+    out: dict[str, dict[str, Any]] = {}
+    for pid, r in sorted(store.passages(ids).items()):
+        d = source_date(r.get("published_date"), r.get("modified_date"))
+        if d and d < cutoff:
+            out.setdefault(r["url"], {"url": r["url"], "title": r.get("title") or r["url"], "date": d})
+    return list(out.values())
 
 
 def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
@@ -236,6 +341,11 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         remap = {int(k): v for k, v in (state["draft"].get("remapped") or {}).items()}
         finding_passages = {remap.get(pid, pid) for r in state.get("reports", []) for f in r["findings"] for pid in f["passage_ids"]}
         draft, usage = check_and_repair(deps, run_id, state["draft"], finding_passages, rounds)
+        opts = RunOptions.from_dict(state.get("options"))
+        if opts.constraints and not (draft.get("check") or {}).get("stopped"):
+            # The citation check says each sentence is supported; this asks whether what it recommends meets what the question required.
+            draft, more = constraint_pass(deps, run_id, draft, opts.constraints)
+            usage = usage + more
         return {"draft": draft, "usage": deps.spend(run_id, usage)}
 
     def release_node(state: State) -> dict[str, Any]:
@@ -244,9 +354,11 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
         opts = RunOptions.from_dict(state.get("options"))
-        rule = None
+        rule = recency = None
         if opts.mine:
             draft, rule = enforce_sources(deps.store, draft, state.get("source_pages") or [], files=opts.own_files)
+        if opts.published_after:
+            draft, recency = enforce_recency(deps.store, draft, opts.published_after)
         report = {
             "question": state["question"],
             "restated": state.get("restated"),
@@ -271,6 +383,9 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "against_question": draft.get("against_question"),
             "against_gaps": [g for r in state.get("reports", []) if r.get("against") for g in r["gaps"]],
             "sources_rule": rule,  # in a run on chosen pages or files: how many sources, and what code removed for citing others
+            "constraints": draft.get("constraints"),  # the question's constraints, what was tested against them and what code moved under Not confirmed
+            "recency": recency,  # in a run with a recency window: what code removed for resting on older sources, and which cited pages have no date
+            "stale": stale_sources(deps.store, state["question"], draft["sentences"]),  # on a "what is true now" question: cited pages over two years old
         }
         if (draft.get("check") or {}).get("stopped"):
             # Stopped after a check round: release what passed, then end the run as stopped, as any stop does

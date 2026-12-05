@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,6 +27,9 @@ MAX_URLS = 20
 MAX_FILES = 20
 MAX_DOMAINS = 30
 MAX_CAP = 10_000
+MAX_CONSTRAINTS = 8
+MAX_CONSTRAINT_CHARS = 200
+EARLIEST = "1990-01-01"
 
 _DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
 
@@ -53,6 +57,24 @@ def on_domain(host: str, domain: str) -> bool:
     return host == domain or host.endswith("." + domain)
 
 
+def parse_day(text: str) -> str | None:
+    """`2025`, `2025-03` or `2025-03-18` as the first day it names, `2025-01-01`; None if it is not a date."""
+    m = re.fullmatch(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?", text.strip())
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2) or 1), int(m.group(3) or 1)
+    try:
+        return date(y, mo, d).isoformat()
+    except ValueError:
+        return None
+
+
+def source_date(published: str | None, modified: str | None = None) -> str | None:
+    """The date a page counts as having: the later of when it was published and when it was last modified, as YYYY-MM-DD (None if undated)."""
+    days = [d for d in (parse_day(str(x)[:10]) for x in (published, modified) if x) if d]
+    return max(days) if days else None
+
+
 def _items(value: Any) -> list[str]:
     """A list, or text with one item per line or separated by commas."""
     if value is None:
@@ -76,6 +98,9 @@ class RunOptions:
     spend_cap_usd: float | None = None  # the run stops before any call that could take it past this
     estimate: tuple[float, float] | None = None  # (typical, full budget) in US dollars, as shown before the search
     files: tuple[int, ...] = ()  # in "files" mode: the stored pages of the person's uploaded files
+    published_after: str = ""  # YYYY-MM-DD: web and listed pages must have been published or modified on or after this day
+    constraints: tuple[str, ...] = ()  # what the answer must satisfy ("remote", "under $20"); tested after the citation check
+    constraints_set: bool = False  # the person chose the constraints (even none); else the supervisor's stand
 
     @property
     def is_contested(self) -> bool:
@@ -98,6 +123,13 @@ class RunOptions:
             return False
         return not self.allow or any(on_domain(host, d) for d in self.allow)
 
+    def too_old(self, published: str | None, modified: str | None = None) -> bool:
+        """The page is dated, and its date is before the recency window. A page with no date is not too old: it is flagged, not removed."""
+        if not self.published_after:
+            return False
+        day = source_date(published, modified)
+        return day is not None and day < self.published_after
+
     def avoids(self, kind: str) -> bool:
         """A web run does not read an avoided type; a run over listed pages reads every page it was given."""
         return not self.mine and kind in self.avoid
@@ -118,12 +150,15 @@ class RunOptions:
             return f"only your {n} {'file' if n == 1 else 'files'}"
         if self.mine:
             n = len(self.urls)
-            return f"only the {n} {'page' if n == 1 else 'pages'} you listed"
+            since = f", of those only the ones published or updated since {self.published_after}" if self.published_after else ""
+            return f"only the {n} {'page' if n == 1 else 'pages'} you listed{since}"
         bits = []
         if self.allow:
             bits.append("only on " + ", ".join(self.allow))
         if self.deny:
             bits.append("never on " + ", ".join(self.deny))
+        if self.published_after:
+            bits.append(f"only pages published or updated since {self.published_after}")
         return "the web" + (", " + "; ".join(bits) if bits else "")
 
     def to_dict(self) -> dict[str, Any]:
@@ -132,7 +167,8 @@ class RunOptions:
             "prefer": list(self.prefer), "avoid": list(self.avoid),
             "contested": self.contested, "judged": self.judged, "against": self.against,
             "spend_cap_usd": self.spend_cap_usd, "estimate": list(self.estimate) if self.estimate else None,
-            "files": list(self.files),
+            "files": list(self.files), "published_after": self.published_after,
+            "constraints": list(self.constraints), "constraints_set": self.constraints_set,
         }
 
     @classmethod
@@ -146,6 +182,7 @@ class RunOptions:
             data.get("contested") if isinstance(data.get("contested"), bool) else None, data.get("judged") is True, str(data.get("against") or ""),
             data.get("spend_cap_usd"), tuple(data["estimate"]) if data.get("estimate") else None,
             tuple(int(f) for f in data.get("files") or ()),
+            str(data.get("published_after") or ""), tuple(str(c) for c in data.get("constraints") or ()), data.get("constraints_set") is True,
         )
 
 
@@ -201,7 +238,42 @@ def parse_options(body: Mapping[str, Any] | None, *, web_search: bool = True, ju
         if not 0 < cap <= MAX_CAP:
             raise OptionsError(f"Set a spend cap above $0 and at most ${MAX_CAP:,}, or leave it empty for no cap.")
     held = judged or RunOptions()
-    return replace(opts, contested=contested, judged=held.judged, against=against or held.against, spend_cap_usd=cap)
+    after = _published_after(body, opts)
+    constraints = _constraints(body)
+    return replace(
+        opts, contested=contested, judged=held.judged, against=against or held.against, spend_cap_usd=cap, published_after=after,
+        # The supervisor's reading of the question's constraints stands unless the person sent their own list (which may be empty).
+        constraints=constraints if constraints is not None else held.constraints, constraints_set=constraints is not None,
+    )
+
+
+def _published_after(body: Mapping[str, Any], opts: RunOptions) -> str:
+    raw = str(body.get("published_after") or "").strip()
+    if not raw:
+        return ""
+    day = parse_day(raw)
+    if day is None:
+        raise OptionsError("Write the earliest date as a year, a month or a day: 2025, 2025-03 or 2025-03-18.")
+    if day < EARLIEST or day > date.today().isoformat():
+        raise OptionsError(f"Choose a date between {EARLIEST} and today for the earliest a source may be published or updated.")
+    if opts.own_files:
+        raise OptionsError("Your own files carry no dates, so a recency window cannot apply to them. Leave the date empty, or choose pages.")
+    return day
+
+
+def _constraints(body: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The constraints the person sent (a list, or text with one per line); None when they sent none, so the supervisor's stand."""
+    if "constraints" not in body or body.get("constraints") is None:
+        return None
+    given = body.get("constraints")
+    lines = given.split("\n") if isinstance(given, str) else [str(c) for c in given]  # one constraint a line: a comma stays inside one
+    raw = [" ".join(c.split()) for c in lines if c.strip()]
+    if any(len(c) > MAX_CONSTRAINT_CHARS for c in raw):
+        raise OptionsError(f"Keep each constraint under {MAX_CONSTRAINT_CHARS} characters.")
+    out = tuple(dict.fromkeys(raw))
+    if len(out) > MAX_CONSTRAINTS:
+        raise OptionsError(f"List at most {MAX_CONSTRAINTS} constraints.")
+    return out
 
 
 def _parse(body: Mapping[str, Any], web_search: bool) -> RunOptions:

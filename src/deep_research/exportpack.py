@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 from xml.sax.saxutils import escape as xml_escape
 
 from . import labels
-from .export import filename, number_citations, outcome, released_words, unconfirmed_why
+from .export import filename, number_citations, outcome, released_words, split_unconfirmed, unconfirmed_why
 from .pages import STATUS_WORDS
 
 STATIC = Path(__file__).resolve().parent / "web" / "static"
@@ -337,9 +337,13 @@ def docx_bytes(run: dict[str, Any], passages: dict[int, dict[str, Any]], ended: 
     if report.get("not_found"):
         body.append(_para(_run("Searched for, not found:", bold=True)))
         body += [_para(_run(x), "ListParagraph") for x in report["not_found"]]
-    if report.get("could_not_confirm"):
+    failed, by_rule = split_unconfirmed(report)
+    if failed:
         body.append(_para(_run("Found, but the cited passage did not support it:", bold=True)))
-        body += [_para(_run(c["text"], strike=True) + _run(f" ({unconfirmed_why(c)})"), "ListParagraph") for c in report["could_not_confirm"]]
+        body += [_para(_run(c["text"], strike=True) + _run(f" ({unconfirmed_why(c)})"), "ListParagraph") for c in failed]
+    if by_rule:
+        body.append(_para(_run("Taken out by code because of a rule you set (your sources, your dates or your constraints):", bold=True)))
+        body += [_para(_run(c["text"], strike=True) + _run(f" ({unconfirmed_why(c)})"), "ListParagraph") for c in by_rule]
     if not report.get("not_found") and not report.get("could_not_confirm"):
         body.append(_para(_run("Nothing: every planned point was found, and every sentence passed its check.")))
 

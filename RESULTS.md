@@ -55,6 +55,20 @@ Properties of the build after adding `recheck`, `watch` and the web app's and th
 | Time to re-check | not measured yet (shared machine) |
 | How often a re-check misses a claim that no longer holds | not measured yet: needs reports whose sources changed in known ways, and the word match cannot see a negation |
 
+## A recency window and constraints (2026-12-05)
+
+Properties of the build after adding the recency window and the constraint check, on the Linux server below. No model was called: the supervisor, the searchers and the checker were scripted, and the stand-in models of the hosted version.
+
+| What | Result |
+|---|---|
+| Test suite | 312 of 312 passed on PostgreSQL 19 and 312 of 312 on SQLite; 291 before this feature, 21 added (12 in `test_recency.py`, 9 in `test_constraints.py`) |
+| The recency window, against a scripted web of three pages (published 2026, 2019, undated) | with a window of 2025: the 2019 result never reached the searcher, its page was never opened, the report cited the other two, and the receipt and the sources list said the undated page's date was unknown. The release gate, tested alone, removed a sentence citing only a 2019 page, kept one citing it beside a 2026 page, and kept one citing a page published in 2019 and updated in 2026 |
+| The constraint check, against a scripted checker | with the constraints "remote" and "under $20" and a page saying "It costs $45 a month.": the sentence leaves the report and is listed under Not confirmed with the constraint and the quoted words; a violation whose quote is not in the sentence or its passages moved nothing and was counted as a doubt; with no constraints no model call was made |
+| A defect found by driving the hosted version in a browser | typing a constraint in the stand-in's plan made the run fail while checking, because the stand-in's scripted checker did not know the constraint pass's request. It now answers it (the invented sample breaks no requirement), and a failing model call in the pass is a line in the receipt, not a failed run (a test for each) |
+| In the hosted container | idle 97.8 MiB (`docker stats`); a stand-in run with a window and a constraint: cgroup peak 133.9 MiB. The plan's new fields and the receipt's new rows, at 1440 px and 390 px: no console error |
+| How often the constraint check wrongly moves a sentence, or lets a violation through | not measured yet: needs labelled sentence-and-constraint pairs and a model key |
+| Cost of the constraint pass on a real run | not measured yet: it needs a real run (about one checker call for every eight sentences) |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.

@@ -19,7 +19,7 @@ from ..costs import RunStopped
 from ..fetch.fetcher import Fetcher
 from ..llm import LLM, ToolResult, ToolResultsMessage, ToolSpec, Usage, UserMessage
 from ..labels import NAMES, label
-from ..options import RunOptions, host_of
+from ..options import RunOptions, host_of, source_date
 from ..search.providers import SearchProvider
 from ..store import Store
 
@@ -134,14 +134,24 @@ def sources_rule(policy: RunOptions | None, listed: int = 0) -> str:
     if policy.mine:
         return (
             f"\n\nThis run reads only the {listed} pages the person listed. web_search searches within those pages, not the web, "
-            "and every listed page is returned; open the ones that bear on your sub-question."
+            "and every listed page is returned; open the ones that bear on your sub-question." + window_rule(policy)
         )
     rules = []
     if policy.allow:
         rules.append(f"This run reads only pages on these sites: {', '.join(policy.allow)}.")
     if policy.deny:
         rules.append(f"Pages on these sites are never read: {', '.join(policy.deny)}.")
-    return ("\n\n" + " ".join(rules) + " Results from other sites are removed before you see them.") if rules else ""
+    text = ("\n\n" + " ".join(rules) + " Results from other sites are removed before you see them.") if rules else ""
+    return text + window_rule(policy)
+
+
+def window_rule(policy: RunOptions) -> str:
+    if not policy.published_after:
+        return ""
+    return (
+        f"\n\nThis run reads only sources published or updated on or after {policy.published_after}. Results and pages dated earlier are removed before you see them. "
+        "A page with no date is shown to you, and the report will say its date is unknown: say in a finding when a page's date matters to it."
+    )
 
 
 def types_rule(policy: RunOptions | None) -> str:
@@ -224,6 +234,9 @@ class Searcher:
         if self.policy is not None and not self.policy.mine:
             kept = [r for r in results if self.policy.permits(r.url) and not self.policy.avoids(kinds[r.url])]
             removed, results = len(results) - len(kept), kept
+        if self.policy is not None and self.policy.published_after:
+            current = [r for r in results if not self.policy.too_old(r.published)]
+            removed, results = removed + len(results) - len(current), current
         if self.policy is not None and self.policy.prefer:
             results.sort(key=lambda r: kinds[r.url] not in self.policy.prefer)  # stable: preferred types first, else as ranked
         self._event("search", query=query, results=len(results), **({"removed": removed} if removed else {}))
@@ -248,6 +261,10 @@ class Searcher:
             # A redirect left the run's sources: the page is not stored or shown.
             self._event("fetch", url=url, status="outside_sources", passages=0)
             return f"This address led to {host_of(page.final_url)}, outside this run's sources, so it was not read.", False
+        if self.policy is not None and page.ok and self.policy.too_old(page.published, page.modified):
+            # The page's own date is before the window (its search result had none, or a later one): not stored or shown.
+            self._event("fetch", url=url, status="outside_window", passages=0)
+            return f"This page is dated {source_date(page.published, page.modified)}, before this run's window ({self.policy.published_after}), so it was not read.", False
         if self.policy is not None and page.ok and self.policy.avoids(page.source_type):
             # Its page declared a type the person avoids (the address alone did not show it): not stored or shown.
             self._event("fetch", url=url, status="avoided_type", passages=0)

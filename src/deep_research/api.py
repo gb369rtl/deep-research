@@ -53,6 +53,8 @@ class PlanBody(BaseModel):
     contested: bool | None = None  # look for evidence against the likely answer; None follows the supervisor
     against: str | None = None  # that searcher's sub-question; empty keeps the supervisor's
     spend_cap_usd: float | None = None  # stop before any model call that could take the run past this
+    constraints: list[str] | None = None  # what the answer must meet ("remote", "under $20"); None keeps the supervisor's, [] tests none
+    published_after: str | None = None  # a date (2025, 2025-03 or 2025-03-18): sources older than this are not read, and code removes what rests on them
 
 
 # ---- what the self-hosted app and the hosted version (hosted/app.py) share ----------------

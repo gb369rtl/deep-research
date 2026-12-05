@@ -167,3 +167,33 @@ Lightdash ([#31092](https://github.com/lightdash/lightdash/issues/31092)); a re-
 in the claim's own words, can read as "still supported" without a checker model (the digest says which method judged).
 Passages are compared word for word (whitespace collapsed), so a page whose text extraction changes, a new template for
 example, reads as changed when only its layout moved; its claims are then checked again, not dropped.
+
+## 6. A recency window and constraints, held in code
+
+**The gap.** Users set limits and the products treat them as suggestions. OpenAI's Deep Research offers a "manage sites"
+list but documents no date control ([OpenAI](https://help.openai.com/en/articles/10500283-deep-research-faq)); Gemini documents
+none either; Perplexity's recency filter exists in its API and is reported to leak, as are its domain limits
+([Reply, "The constraint trap"](https://www.reply.com/atena-reply/en/blog/the-constraint-trap-how-deep-research-quietly-cheats));
+Local Deep Research has recency work only for PubMed
+([#9566](https://github.com/LearningCircuit/local-deep-research/issues/9566)). And a report can cite every sentence correctly
+while recommending what the question ruled out: outdated information and failed constraints were the commonest errors in
+PlusAI's ten tests, 14 of 20 "remote" companies failing the requirement
+([PlusAI](https://plusai.com/blog/deep-research-and-fake-information-results-from-10-experiments)).
+
+**What was built.** [Hold the answer to what you asked](../README.md#hold-the-answer-to-what-you-asked-a-recency-window-and-constraints):
+
+- A recency window in the plan, held three times and never by a model: results before it removed before a searcher sees
+  them, a page dated before it not stored, and at release any sentence whose every source is older removed and listed with the
+  dates. Dated by the later of published and modified. Undated pages are read and flagged.
+- Old sources flagged on a question that asks for what is true now, window or not.
+- Constraints read from the question by the supervisor, editable in the plan; after the citation check a model names the
+  sentences that break one, quoting the words, code confirms the quote and the constraint, and a confirmed conflict moves the
+  sentence under Not confirmed. A conflict the model cannot quote is a counted doubt, not an action.
+- Domain allow and deny lists, which already existed, are held the same way (results removed, a redirect off the list not
+  read); the same Not confirmed list now says plainly which sentences code removed for a rule the person set.
+- The same on the hosted version, in the plan.
+
+**Still open.** The constraint check is a model's judgement with a quote to check, not a proof, and its error rate is not
+measured (it needs labelled sentence-and-constraint pairs). It does not repair a sentence that breaks a constraint, it only
+removes it. Page dates come from the page's own metadata (htmldate) and can be wrong or missing. The cost of the constraint
+pass is not in the plan's estimate.
