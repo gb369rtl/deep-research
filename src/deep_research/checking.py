@@ -11,8 +11,10 @@ finished still releases its report, with what passed; it stays a stopped run.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any
 
 from langgraph.graph import END, StateGraph
@@ -20,7 +22,7 @@ from langgraph.graph import END, StateGraph
 from .agents.checker import check_all, repair
 from .costs import RunStopped
 from .graph import Deps, State, usage_row
-from .options import RunOptions
+from .options import RunOptions, source_date
 
 MAX_CITATIONS = 3
 
@@ -228,6 +230,71 @@ def enforce_sources(store: Any, draft: dict[str, Any], allowed_pages: list[int],
     return {**draft, "sentences": kept, "could_not_confirm": removed, "disagreements": disagreements}, rule
 
 
+def enforce_recency(store: Any, draft: dict[str, Any], after: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """In a run with a recency window, remove what rests only on sources dated before it. Code, after every model.
+
+    A source counts as dated by the later of its published and modified dates. A fact leaves the report, and is listed
+    under Not confirmed, when every passage it cites is on a dated page older than `after`; a fact that also cites a
+    newer or undated source stays. A disagreement loses a side that rests only on older sources, so it goes. A page
+    with no date cannot be judged: it is flagged (`undated`), not removed.
+    """
+    ids = {int(p) for s in draft["sentences"] for p in s.get("passage_ids") or []}
+    ids |= {int(p) for d in draft.get("disagreements") or [] for pos in d.get("positions", []) for p in pos["passage_ids"]}
+    rows = store.passages(ids)
+    day = {pid: source_date(r.get("published_date"), r.get("modified_date")) for pid, r in rows.items()}
+    old = lambda pids: bool(pids) and all(day.get(int(p)) is not None and day[int(p)] < after for p in pids)  # noqa: E731
+    kept, removed, n = [], list(draft.get("could_not_confirm") or []), 0
+    for s in draft["sentences"]:
+        if s.get("kind") == "fact" and old(s.get("passage_ids") or []):
+            n += 1
+            oldest = min(day[int(p)] for p in s["passage_ids"])
+            removed.append(_unconfirmed(s, f"every source it cites is older than your window (dated {oldest}, before {after}), so code removed it"))
+            continue
+        kept.append(s)
+    disagreements = [d for d in draft.get("disagreements") or [] if not any(old(pos["passage_ids"]) for pos in d.get("positions", []))]
+    n += len(draft.get("disagreements") or []) - len(disagreements)
+    cited = {int(p) for s in kept for p in s.get("passage_ids") or []} | {int(p) for d in disagreements for pos in d.get("positions", []) for p in pos["passage_ids"]}
+    pages: dict[int, dict[str, Any]] = {}
+    for pid in sorted(cited):
+        r = rows.get(pid)
+        if r is not None:
+            pages.setdefault(r["page_id"], {"url": r["url"], "title": r.get("title") or r["url"], "date": day[pid]})
+    rule = {
+        "after": after, "removed": n, "dated": sum(1 for p in pages.values() if p["date"]),
+        "undated": [{"url": p["url"], "title": p["title"]} for p in pages.values() if not p["date"]],
+        "old_cited": sum(1 for p in pages.values() if p["date"] and p["date"] < after),
+    }
+    return {**draft, "sentences": kept, "could_not_confirm": removed, "disagreements": disagreements}, rule
+
+
+_NOW = re.compile(
+    r"\b(latest|current|currently|recent|recently|today|now|nowadays|up[- ]to[- ]date|this (?:year|month|week|quarter)|as of|newest|right now|these days)\b", re.I,
+)
+STALE_DAYS = 730  # two years
+
+
+def time_sensitive(question: str, today: date | None = None) -> bool:
+    """The question asks for what is true now: it says so, or names this year or the one before."""
+    today = today or date.today()
+    if _NOW.search(question):
+        return True
+    return any(int(y) >= today.year - 1 for y in re.findall(r"\b(20\d\d)\b", question))
+
+
+def stale_sources(store: Any, question: str, sentences: list[dict[str, Any]], today: date | None = None) -> list[dict[str, Any]]:
+    """On a question that asks for what is true now, the cited pages dated more than two years back. Nothing is removed: they are flagged."""
+    if not time_sensitive(question, today):
+        return []
+    cutoff = ((today or date.today()) - timedelta(days=STALE_DAYS)).isoformat()
+    ids = {int(p) for s in sentences if s.get("kind") == "fact" for p in s.get("passage_ids") or []}
+    out: dict[str, dict[str, Any]] = {}
+    for pid, r in sorted(store.passages(ids).items()):
+        d = source_date(r.get("published_date"), r.get("modified_date"))
+        if d and d < cutoff:
+            out.setdefault(r["url"], {"url": r["url"], "title": r.get("title") or r["url"], "date": d})
+    return list(out.values())
+
+
 def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
     def check_node(state: State) -> dict[str, Any]:
         run_id = state["run_id"]
@@ -244,9 +311,11 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
         by_role, total = summarise_usage(state.get("usage", []))
         draft = state["draft"]
         opts = RunOptions.from_dict(state.get("options"))
-        rule = None
+        rule = recency = None
         if opts.mine:
             draft, rule = enforce_sources(deps.store, draft, state.get("source_pages") or [], files=opts.own_files)
+        if opts.published_after:
+            draft, recency = enforce_recency(deps.store, draft, opts.published_after)
         report = {
             "question": state["question"],
             "restated": state.get("restated"),
@@ -271,6 +340,8 @@ def add_checking(deps: Deps, rounds: int = 2) -> Callable[[StateGraph], str]:
             "against_question": draft.get("against_question"),
             "against_gaps": [g for r in state.get("reports", []) if r.get("against") for g in r["gaps"]],
             "sources_rule": rule,  # in a run on chosen pages or files: how many sources, and what code removed for citing others
+            "recency": recency,  # in a run with a recency window: what code removed for resting on older sources, and which cited pages have no date
+            "stale": stale_sources(deps.store, state["question"], draft["sentences"]),  # on a "what is true now" question: cited pages over two years old
         }
         if (draft.get("check") or {}).get("stopped"):
             # Stopped after a check round: release what passed, then end the run as stopped, as any stop does

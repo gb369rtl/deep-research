@@ -9,6 +9,7 @@ with `configure`, so a replayed page shows what the app showed.
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -121,10 +122,13 @@ def run_context(store: Any, run: dict[str, Any], *, estimate: Estimate | None = 
             })
     # One label per source page, counted once however many of its passages are cited.
     source_mix = labels.mix(list({s["page_id"]: s["label"] for s in sources}.values()))
+    stale = {s["url"]: s["date"] for s in report.get("stale") or []}
+    undated = {u["url"] for u in (report.get("recency") or {}).get("undated", [])}
     tier = TIERS.get(run.get("tier") or "", None)
     events = store.events(run_id)
     options = RunOptions.from_dict(run.get("options"))
     context = {
+        "stale": stale, "undated": undated, "today": date.today().isoformat(),
         "run": run, "report": report, "sections": sections(report), "against": against(report), "numbers": numbers, "sources": sources,
         "kind_of": {pid: labels.of(p) for pid, p in passages.items()}, "source_mix": source_mix,
         "register": [e for e in events if e["kind"] in ("fetch", "search")],

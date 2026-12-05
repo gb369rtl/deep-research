@@ -89,6 +89,7 @@
         contested: contested ? contested.checked : null,
         against: field("against") ? field("against").value.trim() : "",
         spend_cap_usd: field("cap") && field("cap").value.trim() ? Number(field("cap").value) : null,
+        published_after: field("published-after") && !(mode && mode.value === "files") ? field("published-after").value : "",
       };
       const headers = { "Content-Type": "application/json" };
       if (hosted === "key") {

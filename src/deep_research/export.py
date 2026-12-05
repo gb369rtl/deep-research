@@ -64,7 +64,16 @@ def _source_line(n: int, pid: int, p: dict[str, Any]) -> str:
     return f"{n}. [{title}]({_url(p['url'])}) — {'; '.join(b for b in bits if b)}. Passage {pid}."
 
 
-def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]], copies: list[dict[str, Any]] | None = None) -> list[str]:
+def _flags(report: dict[str, Any]) -> dict[str, str]:
+    """A note for each page the report cites whose date is a problem: old on a question about now, or missing under a recency window."""
+    out = {s["url"]: f"Dated {s['date']}: more than two years old, and the question asks for what is true now." for s in report.get("stale") or []}
+    after = (report.get("recency") or {}).get("after")
+    for u in (report.get("recency") or {}).get("undated", []):
+        out[u["url"]] = f"No date found on this page, so the recency window ({after}) could not be applied to it."
+    return out
+
+
+def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]], copies: list[dict[str, Any]] | None = None, flags: dict[str, str] | None = None) -> list[str]:
     out = ["## Sources", "", "Source types come from simple rules on each address and page, not from a model: a guide, not a verdict.", ""]
     for pid, n in sorted(numbers.items(), key=lambda kv: kv[1]):
         p = passages.get(pid)
@@ -74,6 +83,8 @@ def _sources(numbers: dict[int, int], passages: dict[int, dict[str, Any]], copie
         kind = labels.of(p)
         pad = " " * (len(str(n)) + 2)
         out += [_source_line(n, pid, p), f"{pad}Type: {kind.name} ({esc(kind.reason)})."]
+        if flags and p["url"] in flags:
+            out.append(f"{pad}{esc(flags[p['url']])}")
         group = next((c for c in copies or [] if c["page_id"] == p.get("page_id")), None)
         if group:
             out.append(f"{pad}Also found at {', '.join(_url(c['url']) for c in group['copies'])}, with the same text; cited here because {esc(group['why'])}.")
@@ -211,7 +222,7 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], st
     if not report.get("not_found") and not report.get("could_not_confirm"):
         out += ["Nothing: every planned point was found, and every sentence passed its check.", ""]
 
-    out += _sources(numbers, passages, report.get("copies"))
+    out += _sources(numbers, passages, report.get("copies"), _flags(report))
 
     out += ["## How this was made", ""]
     plan = report.get("plan") or []
@@ -227,6 +238,12 @@ def report_markdown(run: dict[str, Any], passages: dict[int, dict[str, Any]], st
         out.append(f"- Estimated before the search: about {money(opts.estimate[0])}, up to {money(opts.estimate[1])} at the full budget.")
     if opts.spend_cap_usd:
         out.append(f"- Spend cap: {money(opts.spend_cap_usd)}.")
+    if report.get("recency"):
+        r = report["recency"]
+        undated = f", and {len(r['undated'])} cited {'page has' if len(r['undated']) == 1 else 'pages have'} no date, so the window could not be applied" if r["undated"] else ""
+        out.append(f"- Recency: only sources published or updated since {r['after']}, checked by code; {r['removed']} sentences or disagreements that rested only on older sources removed{undated}.")
+    if report.get("stale"):
+        out.append(f"- Possibly out of date: the question asks for what is true now, and {len(report['stale'])} cited pages are more than two years old.")
     made = _made_with(settings, listed_pages=opts.mine)
     if made and settings.get("mode") != "demo":
         out.append(f"- {made}")
