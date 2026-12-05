@@ -16,6 +16,20 @@ Properties of the build after adding Check my draft, on the Linux server below (
 | Time per check | not measured yet (shared machine) |
 | The checker's error rate on drafts | not measured yet: needs labelled claim-and-source pairs and a model key (`eval calibrate`) |
 
+## Your own files as the only sources (2026-12-05)
+
+Properties of the build after adding "Only my files", on the Linux server below (amd64, shared with other work). No model was called: runs used the scripted stand-in.
+
+| What | Result |
+|---|---|
+| Test suite | 265 of 265 passed on PostgreSQL 19 and 265 of 265 on SQLite; 252 on `main` before this feature, 13 added (7 on reading and enforcing files, the web app and the command line, 2 the hosted version's limits, 2 the hosted memory budget and its release, 1 the bound on merging copies, 1 passages for text ending in spaces) |
+| A quadratic merge, fixed | the step that points a copy's passages at the original's compared each passage of a copy with every passage of the original, tokenising the original again each time: two identical 2 MB files took 80 s and six never finished within the hosted 10-minute limit. Now identical passages are found by their text and any other is compared only with the original's passages that share the most five-word sequences. A test bounds it: three copies of a 240-passage document, one with a note appended and one with every passage reworded, take at most 6 tokenisations per passage (it took 115,683 for 720 passages before), and each passage maps to the one it came from. The six 2.8 MB PDFs (9,000 passages) now go from question to report with the stand-in without reaching the limit. Seconds are not published: not measured yet (shared machine) |
+| Memory, in the hosted container | held to 600 MB with a read-only root, 16 MB `/tmp`. Idle 95.7 MiB (`docker stats`; cgroup 97.1 MiB, cgroup peak 111.5 MiB). Before any cap on files in all, two visitors each uploading six 2.8 MB PDFs and running on them at once: cgroup peak 424.8 MiB, 386 MiB left while their sessions were held, which would fill 600 MB with four such visitors. So the server now holds 24 MB of uploads in total |
+| Memory at the worst case the cap allows | one visitor holding two files (5.6 MB), one running on six files (17 MB) and one checking a draft that cites 30 large Wikipedia articles, the last two at once: all three runs finished; cgroup peak 530.0 MiB, 97 to 120 MiB before the run, 219.5 MiB afterwards with the two uploads still held. Under 600 MB, with 70 MiB to spare |
+| A visitor's journey | the hosted plan page, "Only my files", two files chosen, the search started and the report opened at 1440 px and at 390 px: no console error or failed request; the sources list shows "your file, stored ..." and the receipt "Read: only your 2 files" |
+| Time per run on files | not measured yet (shared machine) |
+| Whether the gate misses a claim in a connecting sentence | not measured yet: needs labelled sentences and a model key |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.
