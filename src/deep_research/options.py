@@ -1,7 +1,8 @@
 """What a person chooses for one run, in the plan editor or the API: which sources it may read.
 
 A run either searches the web, optionally only on some sites or never on others,
-or reads only the pages the person lists ("my sources"). The listed pages are
+reads only the pages the person lists ("my sources"), or reads only files the
+person uploaded ("my files", files.py). The listed pages are
 fetched with the same robots.txt rules as any page, stored, and cited the same
 way; that mode needs no search key, only a model key.
 
@@ -20,8 +21,9 @@ from urllib.parse import urlsplit
 
 from .labels import KINDS, NAMES
 
-MODES = ("web", "mine")
+MODES = ("web", "mine", "files")
 MAX_URLS = 20
+MAX_FILES = 20
 MAX_DOMAINS = 30
 MAX_CAP = 10_000
 
@@ -73,6 +75,7 @@ class RunOptions:
     against: str = ""  # the sub-question that looks for evidence against the likely answer
     spend_cap_usd: float | None = None  # the run stops before any call that could take it past this
     estimate: tuple[float, float] | None = None  # (typical, full budget) in US dollars, as shown before the search
+    files: tuple[int, ...] = ()  # in "files" mode: the stored pages of the person's uploaded files
 
     @property
     def is_contested(self) -> bool:
@@ -81,7 +84,12 @@ class RunOptions:
 
     @property
     def mine(self) -> bool:
-        return self.mode == "mine"
+        """The run reads only sources the person chose (listed pages or uploaded files), from the store."""
+        return self.mode in ("mine", "files")
+
+    @property
+    def own_files(self) -> bool:
+        return self.mode == "files"
 
     def permits(self, url: str) -> bool:
         """Whether a page at `url` may be read in a web run: never on a denied site, and only on an allowed one when there are any."""
@@ -105,6 +113,9 @@ class RunOptions:
 
     def describe(self) -> str:
         """One sentence on what the run reads, for the searcher's prompt and the report's receipt."""
+        if self.own_files:
+            n = len(self.files)
+            return f"only your {n} {'file' if n == 1 else 'files'}"
         if self.mine:
             n = len(self.urls)
             return f"only the {n} {'page' if n == 1 else 'pages'} you listed"
@@ -121,6 +132,7 @@ class RunOptions:
             "prefer": list(self.prefer), "avoid": list(self.avoid),
             "contested": self.contested, "judged": self.judged, "against": self.against,
             "spend_cap_usd": self.spend_cap_usd, "estimate": list(self.estimate) if self.estimate else None,
+            "files": list(self.files),
         }
 
     @classmethod
@@ -133,6 +145,7 @@ class RunOptions:
             tuple(k for k in data.get("prefer") or () if k in KINDS), tuple(k for k in data.get("avoid") or () if k in KINDS),
             data.get("contested") if isinstance(data.get("contested"), bool) else None, data.get("judged") is True, str(data.get("against") or ""),
             data.get("spend_cap_usd"), tuple(data["estimate"]) if data.get("estimate") else None,
+            tuple(int(f) for f in data.get("files") or ()),
         )
 
 
@@ -199,7 +212,17 @@ def _parse(body: Mapping[str, Any], web_search: bool) -> RunOptions:
         raise OptionsError(f"A source type cannot be both preferred and avoided: {', '.join(NAMES[k] for k in clash)}.")
     mode = str(sources.get("mode") or ("web" if web_search else "mine"))
     if mode not in MODES:
-        raise OptionsError("Choose either to search the web or to read only the pages you list.")
+        raise OptionsError("Choose to search the web, to read only the pages you list, or to read only your files.")
+    if mode == "files":
+        try:
+            files = tuple(dict.fromkeys(int(f) for f in sources.get("files") or ()))
+        except (TypeError, ValueError):
+            raise OptionsError("Choose your files again: they are sent as the numbers the upload gave back.") from None
+        if not files:
+            raise OptionsError("Upload at least one file to research only your own files.")
+        if len(files) > MAX_FILES:
+            raise OptionsError(f"Choose at most {MAX_FILES} files for one run.")
+        return RunOptions("files", prefer=prefer, avoid=avoid, files=files)
     if mode == "mine":
         urls = _urls(sources.get("urls"))
         if not urls:

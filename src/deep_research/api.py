@@ -31,13 +31,15 @@ __all__ = ["create_app", "env_vars_as_code", "money"]
 
 HERE = Path(__file__).resolve().parent
 HISTORY = 200  # runs listed on the home page
+MAX_FILES_PER_UPLOAD = 20
 
 
 class SourcesBody(BaseModel):
-    """`web` searches the web (optionally only on `allow`, never on `deny`); `mine` reads only `urls`."""
+    """`web` searches the web (optionally only on `allow`, never on `deny`); `mine` reads only `urls`; `files` only `files`."""
 
     mode: str | None = None
     urls: list[str] = []
+    files: list[int] = []  # "files": the numbers /api/files gave back for the person's uploads
     allow: list[str] = []
     deny: list[str] = []
 
@@ -278,6 +280,14 @@ def create_app(service: ResearchService) -> FastAPI:
     async def stream(run_id: str, after: int = 0):
         run_or_404(run_id)
         return event_stream(service, run_id, after)
+
+    # ---- your own files ------------------------------------------------------------------------
+    @app.post("/api/files")
+    async def upload_files(request: Request):
+        """Store uploaded files (PDF, DOCX, Markdown, text, HTML) as sources; a run in "files" mode reads only these."""
+        from .files import MAX_FILE_BYTES, upload
+
+        return {"files": await upload(request, store, max_files=MAX_FILES_PER_UPLOAD, max_bytes=MAX_FILE_BYTES)}
 
     # ---- Check my draft ----------------------------------------------------------------------
     from .drafts.check import CheckOptions

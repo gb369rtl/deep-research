@@ -95,6 +95,7 @@ class Session:
     services: dict[str, ResearchService] = field(default_factory=dict)  # "standin", or "key:<model>"
     runs: dict[str, str] = field(default_factory=dict)  # run id -> the name of its service ("check" for a draft check)
     checks: Any = None  # the session's draft checks (DraftChecks), made with its first check
+    file_bytes: int = 0  # bytes of the visitor's own files uploaded in this session
     working: str | None = None  # the run whose work is under way
     key: str | None = None
     client: Any = None  # the Anthropic client made with the key, while it is held
@@ -241,7 +242,7 @@ class Hosted:
                 config = key_config(model or "")
             service = ResearchService(
                 deps, config=config, recover=False,
-                on_finish=lambda run_id: self._finished(session, run_id),
+                on_finish=lambda run_id: (self._finished(session, run_id), release_memory()),
                 describe=lambda exc, stage: self._describe(session, exc, stage),
             )
             service.time_limit_s = self.limits.run_seconds
@@ -319,6 +320,11 @@ class Hosted:
                 wait = max(1, round((3600 - (now - hits[0])) / 60))
                 raise Refused(429, sentence.format(n=per_hour, minutes=wait))
             hits.append(now)
+
+    def file_bytes_held(self) -> int:
+        """Bytes of uploaded files held now, in every session."""
+        with self._lock:
+            return sum(s.file_bytes for s in self.sessions.values())
 
     def working_count(self) -> int:
         with self._lock:

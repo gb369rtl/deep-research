@@ -65,16 +65,19 @@ async def draft_from(request: Request, limits: DraftLimits) -> tuple[Draft, str]
             raise HTTPException(413, f"That draft is larger than this server reads: at most {limits.draft_chars:,} characters of text, or a file of {limits.upload_bytes / 1e6:.1f} MB.") from None
         raise HTTPException(400, "The draft could not be read from that request. Reload the page and try again.") from None
     name = re.sub(r"[^\w .,()-]", "", name)[:120]
+    from starlette.concurrency import run_in_threadpool
+
     try:
         if data:
             if len(data) > limits.upload_bytes:
                 raise DraftError(f"That file is larger than {limits.upload_bytes / 1e6:.1f} MB, the most this server reads.")
-            return parse_bytes(data, name), name
+            # Reading a PDF or DOCX takes time: off the event loop, so other visitors' pages are not held up.
+            return await run_in_threadpool(parse_bytes, data, name), name
         if not text.strip():
             raise DraftError("Paste a draft, or choose a file.")
         if len(text) > limits.draft_chars:
             raise DraftError(f"Keep a pasted draft under {limits.draft_chars:,} characters, or upload it as a file.")
-        return parse_text(text), name
+        return await run_in_threadpool(parse_text, text), name
     except DraftError as exc:
         raise HTTPException(400, str(exc)) from None
 

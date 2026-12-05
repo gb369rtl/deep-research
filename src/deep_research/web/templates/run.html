@@ -103,6 +103,13 @@
           <p class="hint">{% if config.mode == "demo" %}The {{ "stand-in's" if hosted else "demo's" }} own pages{% else %}The six public pages the recorded runs read{% endif %}, to try this: {% for u in config.examples %}<code>{{ u }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. <button type="button" class="linkish" id="use-examples" data-urls="{{ config.examples | join(' ') }}">Use them</button></p>
           {% endif %}
         </div>
+        <label class="choice"><input type="radio" name="mode" value="files"{% if mode == "files" %} checked{% endif %}> Only my files</label>
+        <div class="sub" data-mode="files"{% if mode != "files" %} hidden{% endif %}>
+          <label for="files">Your files: PDF, DOCX, Markdown, plain text or HTML{% if hosted %}, up to {{ hosted.limits.files }} files of {{ (hosted.limits.file_bytes / 1000000) | round(1) }} MB{% endif %}</label>
+          <input id="files" type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt,.text,.html,.htm">
+          <p class="hint">The files are read and stored when the search starts, and nothing else is fetched or searched. Code holds the report to them: the searchers can open only your files, and at the end any sentence that cites anything else, or states a figure without citing them, is taken out and listed under Not confirmed.{% if hosted %} They stay in your session only.{% endif %}</p>
+          <p class="hint" id="files-result" role="status" aria-live="polite" hidden></p>
+        </div>
       </fieldset>
     </section>
 
@@ -222,7 +229,7 @@
       <h2>Pages read</h2>
       {% if pages_read %}
       <ol class="sources">
-        {% for p in pages_read %}<li><a href="{{ p.url }}" rel="noopener noreferrer">{{ p.title or p.url }}</a> <span class="meta">{{ p.domain }} · fetched {{ p.fetched_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if p.published_date %} · published {{ p.published_date }}{% endif %}</span>{{ type_line(p.label) }}<span class="print-url">{{ p.url }}</span></li>{% endfor %}
+        {% for p in pages_read %}<li>{% if p.url.startswith("upload://") %}<span>{{ p.title or p.url }}</span>{% else %}<a href="{{ p.url }}" rel="noopener noreferrer">{{ p.title or p.url }}</a>{% endif %} <span class="meta">{{ p.domain }} · fetched {{ p.fetched_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if p.published_date %} · published {{ p.published_date }}{% endif %}</span>{{ type_line(p.label) }}<span class="print-url">{{ p.url }}</span></li>{% endfor %}
       </ol>
       {% else %}
       <p>No page had been read and stored.</p>
@@ -348,7 +355,7 @@
       <p class="hint">Each source is labelled by type from simple rules on its address and page, not by a model. The labels are a guide to what kind of source it is, not a verdict on whether it is right.</p>
       <ol class="sources">
         {% for src in sources %}
-        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ src.domain }} · fetched {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}
+        <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ "your file" if src.url.startswith("upload://") else src.domain }} · {{ "stored" if src.url.startswith("upload://") else "fetched" }} {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}
           {%- if src.copies %}<span class="type copies">Also found at {% for c in src.copies.copies %}<span class="addr">{{ c.url }}</span>{% if not loop.last %}, {% endif %}{% endfor %}, with the same text; cited here because {{ src.copies.why }}.</span>{% endif %}
           {%- if src.names_original %}<span class="type copies">This page names <span class="addr">{{ src.names_original }}</span> as its original, which this run did not read.</span>{% endif %}<span class="print-url">{{ src.url }}</span></li>
         {% endfor %}
@@ -382,6 +389,7 @@
           {% endif %}
           {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
           {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
+          {% if report.sources_rule %}{% set rule = report.sources_rule %}<tr><th>Cited only</th><td>{{ "your" if rule.mode == "files" else "the" }} {{ rule.sources }} {{ ("file" if rule.sources == 1 else "files") if rule.mode == "files" else ("page you listed" if rule.sources == 1 else "pages you listed") }}, checked by code at the end: {{ rule.rejected_citations }} {{ "citation" if rule.rejected_citations == 1 else "citations" }} of anything else removed{% if rule.mode == "files" %}, and {{ rule.uncited_facts_removed }} uncited {{ "figure" if rule.uncited_facts_removed == 1 else "figures or findings" }}{% endif %}</td></tr>{% endif %}
           <tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>
         </tbody>
       </table>

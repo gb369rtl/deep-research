@@ -364,6 +364,10 @@ class SqliteStore:
             (run_id,),
         )
 
+    def link_page(self, run_id: str, page_id: int, *, searcher: str = "", query: str = "") -> None:
+        """Count a page already stored (an uploaded file) as one the run read."""
+        self._exec("insert or ignore into run_pages (run_id, page_id, searcher, query) values (?, ?, ?, ?)", (run_id, page_id, searcher, query))
+
     def passages_of_page(self, page_id: int) -> list[int]:
         return [r["id"] for r in self._all("select id from passages where page_id = ? order by ord", (page_id,))]
 

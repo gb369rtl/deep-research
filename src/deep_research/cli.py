@@ -170,20 +170,47 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from .options import OptionsError, RunOptions, parse_options
     from .service import deps_from_env
 
+    from pathlib import Path
+
     roles = _roles(args)
     cfg = live_config(roles)
-    # Reading only listed pages needs a model key; searching the web needs a search key as well.
-    if not cfg.ready or (not args.sources and not cfg.web_search):
-        problems = cfg.model_problems if args.sources else cfg.problems
+    files: list[tuple[str, bytes]] = []
+    for name in args.files or []:
+        try:
+            files.append((Path(name).name, Path(name).read_bytes()))
+        except OSError as exc:
+            print(f"Cannot read {name}: {exc.strerror or exc}.", file=sys.stderr)
+            return 2
+    own = bool(args.sources or files)
+    # Reading only listed pages or files needs a model key; searching the web needs a search key as well.
+    if not cfg.ready or (not own and not cfg.web_search):
+        problems = cfg.model_problems if own else cfg.problems
         print("Not ready to research:", *(f"  {p}" for p in problems), sep="\n", file=sys.stderr)
-        if not args.sources and cfg.ready:
+        if not own and cfg.ready:
             print("  Or research only pages you choose, which needs no search key: --sources URL [URL ...]", file=sys.stderr)
         return 2
     models = cfg.public()["models"]
+    pages = []  # your files, read into text before anything else; stored once the database is reached
+    if files:
+        from .files import FileError, read_file
+
+        for name, data in files:
+            try:
+                page = read_file(data, name)
+            except FileError as exc:
+                print(exc, file=sys.stderr)
+                return 2
+            print(f"  file: {name}: " + ("read" if page.ok else f"not read ({page.error})"), file=sys.stderr)
+            if page.ok:
+                pages.append(page)
+        if not pages:
+            print("None of the files could be read as text.", file=sys.stderr)
+            return 2
     try:
+        mode = "files" if files else "mine" if args.sources else "web"
         options = parse_options(
             {
-                "sources": {"mode": "mine" if args.sources else "web", "urls": args.sources or [], "allow": args.allow or [], "deny": args.deny or []},
+                "sources": {"mode": mode, "urls": args.sources or [], "files": list(range(1, len(pages) + 1)), "allow": args.allow or [], "deny": args.deny or []},
                 "prefer": args.prefer or [], "avoid": args.avoid or [], "contested": args.contested, "spend_cap_usd": args.spend_cap,
             },
             web_search=cfg.web_search,
@@ -197,6 +224,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
         deps = deps_from_env(roles)
     except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
         return _database_down(exc)
+    if pages:  # the files as stored pages: the run may read and cite these and nothing else
+        options = replace(options, files=tuple(deps.store.save_page(page).id for page in pages))
     deps.emit = lambda kind, data: print(f"  {kind}: {', '.join(f'{k}={v}' for k, v in data.items() if k != 'plan')}", file=sys.stderr)
     # The run always pauses at the plan, so the estimate is shown before anything is searched.
     graph = build_research_graph(deps, review_plan=True)
@@ -490,6 +519,7 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--yes", action="store_true", help="accept the proposed plan without asking (it and the estimate are still printed)")
     ask.add_argument("--spend-cap", type=float, metavar="USD", help="stop before any model call that could take the run past this many US dollars")
     ask.add_argument("--sources", nargs="+", metavar="URL", help="read only these pages (fetched once, robots.txt obeyed); needs no search key")
+    ask.add_argument("--files", nargs="+", metavar="FILE", help="read and cite only these files (PDF, DOCX, Markdown, text, HTML); nothing is fetched or searched")
     ask.add_argument("--allow", nargs="+", metavar="SITE", help="search the web, but read only pages on these sites (who.int, gov.uk, gov)")
     ask.add_argument("--deny", nargs="+", metavar="SITE", help="search the web, but never read pages on these sites")
     ask.add_argument("--prefer", nargs="+", metavar="TYPE", help="source types to open first: official, research, news, reference, company, blog, forum, unknown")

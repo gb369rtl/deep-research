@@ -83,3 +83,28 @@ GPT Researcher ([#1694](https://github.com/assafelovic/gpt-researcher/issues/169
   tested with the SDK's own client, in memory and over stdio with the console script.
 - The plugin directory (Anthropic's catalogue) needs a licence file before a submission; the repository has none yet.
 - No MCP App card for the report in clients that render them, and no `store_file` tool for local documents yet.
+
+## 3. Your own files as the only sources, enforced
+
+**The gap.** "Only my documents" modes leak: GPT Researcher's "My Documents" mode pulled information and sources from the
+internet ([#1334](https://github.com/assafelovic/gpt-researcher/issues/1334)), and its report "still contains a lot of
+information from the pre-existing corpus of the large language model"
+([#1231](https://github.com/assafelovic/gpt-researcher/issues/1231)); both were closed without a fix. Uploading files to
+an MCP research server is an open request ([gptr-mcp #10](https://github.com/assafelovic/gptr-mcp/issues/10)), and
+uploading the PDF is how users get past paywalled full text
+([Aaron Tay](https://aarontay.substack.com/p/how-agentic-are-academic-deep-research)). ChatGPT and Gemini mix files with
+other sources well but document no hard "only these" guarantee. Constraints users set are treated as suggestions
+([Reply, "The constraint trap"](https://www.reply.com/atena-reply/en/blog/the-constraint-trap-how-deep-research-quietly-cheats)).
+
+**What was built.** [Your own files as the only sources](../README.md#your-own-files-as-the-only-sources): upload PDF,
+DOCX, Markdown, text or HTML and choose "Only my files" (web app, hosted version within its caps, `ask --files`, the
+API). Three layers in code: searchers can search and open only the files (no search, no fetch); the writer can cite only
+passage numbers it was given; and a gate at release removes any sentence citing anything else, any disagreement with a
+side outside the files, and any connecting sentence that states a figure or finding while citing none of them, listing
+each under Not confirmed. The receipt says what the gate removed.
+
+**Hosted.** Files live in the session's memory, so the server holds at most 24 MB of them across all sessions (20 MB in one, 6 files of 3 MB in an upload) and refuses more with a sentence; the measurement is in [RESULTS.md](../RESULTS.md).
+
+**Still open.** Scanned PDFs need OCR (they come back unreadable, and say so). A file's own sources are not followed. The
+rule for connecting sentences is a heuristic on their words (figures, "according to", "a study found"), so a claim worded
+without either could still pass through a connecting sentence; the citation check does not read connecting sentences.

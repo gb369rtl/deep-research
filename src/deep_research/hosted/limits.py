@@ -27,6 +27,13 @@ class Limits:
     check_citations: int = 200  # claim-and-source pairs one check reads
     draft_chars: int = 200_000  # pasted draft
     upload_bytes: int = 3_000_000  # an uploaded draft (Markdown, text, DOCX or PDF)
+    # Your own files as sources: at most this many in one upload, each at most file_bytes, and session_file_bytes in all.
+    # Files stay in memory until their session ends (about 6 MiB of memory for each MB of text, and a run on them about
+    # as much again), so all sessions together hold at most total_file_bytes: measured against the 600 MB limit.
+    files: int = 6
+    file_bytes: int = 3_000_000
+    session_file_bytes: int = 20_000_000
+    total_file_bytes: int = 24_000_000
 
     @property
     def run_minutes(self) -> int:
