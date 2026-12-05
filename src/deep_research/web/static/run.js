@@ -284,6 +284,14 @@
     const quote = document.createElement("blockquote");
     quote.appendChild(highlight(p.text, start, end));
     box.append(src, meta, type, quote);
+    if (p.sha256) {
+      const hash = document.createElement("p");
+      hash.className = "type hash";
+      const code = document.createElement("code");
+      code.textContent = p.sha256;
+      hash.append("Text SHA-256 ", code);
+      box.appendChild(hash);
+    }
     if (p.licence) {
       // Quoted text under a licence that asks for credit (Wikipedia's CC BY-SA 4.0).
       const credit = document.createElement("p");

@@ -1,7 +1,17 @@
-{# Take the report away: Markdown with numbered sources, or the browser's print-to-PDF. #}
+{# Take the report away: Markdown with numbered sources, one HTML file, Word, the sources as BibTeX or RIS, the claims as CSV, or the browser's print-to-PDF. #}
 <p class="label">Export</p>
 <ul class="export">
-  <li><a href="{{ root }}runs/{{ run.id }}/report.md" download>{{ "Markdown, with numbered sources" if report else "What was gathered, as Markdown" }}</a></li>
+  {% if standalone %}
   <li><button type="button" class="linkish" data-print hidden>Print, or save as PDF</button></li>
+  {% else %}
+  <li><a href="{{ root }}runs/{{ run.id }}/report.md" download>{{ "Markdown, with numbered sources" if report else "What was gathered, as Markdown" }}</a></li>
+  {% if report and not replay %}
+  <li><a href="{{ root }}runs/{{ run.id }}/report.html" download>One HTML file, with every passage, that works offline</a></li>
+  <li><a href="{{ root }}runs/{{ run.id }}/report.docx" download>Word, with a footnote for each citation</a></li>
+  <li><a href="{{ root }}runs/{{ run.id }}/sources.bib" download>Sources as BibTeX</a> · <a href="{{ root }}runs/{{ run.id }}/sources.ris" download>RIS</a></li>
+  <li><a href="{{ root }}runs/{{ run.id }}/claims.csv" download>Claims as a CSV table</a></li>
+  {% endif %}
+  <li><button type="button" class="linkish" data-print hidden>Print, or save as PDF</button></li>
+  {% endif %}
 </ul>
 {% if hosted %}<p class="hint keep">Kept only in your session: deleted after {{ hosted.limits.idle_minutes }} minutes without activity{% if hosted.expires %} (about {{ hosted.expires }}){% endif %}. Download it to keep it.</p>{% endif %}

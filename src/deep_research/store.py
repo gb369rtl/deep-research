@@ -258,7 +258,7 @@ class Store:
             rows = db.execute(
                 """
                 select p.id, p.page_id, p.ord, p.start_char, p.end_char, p.text,
-                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason, g.canonical_url
+                       g.url, g.final_url, g.title, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason, g.canonical_url, g.text_hash
                 from passages p join pages g on g.id = p.page_id
                 where p.id = any(%s)
                 """,
@@ -320,7 +320,7 @@ class Store:
         with self._conn() as db:
             return db.execute(
                 """
-                select g.id, g.url, g.final_url, g.title, g.status, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason,
+                select g.id, g.url, g.final_url, g.title, g.status, g.fetched_at, g.published_date, g.modified_date, g.source_type, g.source_reason, g.text_hash,
                        r.searcher, r.query
                 from run_pages r join pages g on g.id = r.page_id where r.run_id = %s order by g.id
                 """,

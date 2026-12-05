@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
+from .exportpack import FORMATS as EXPORT_PACK
 from .graph import Roles
-
 
 ROLE_NAMES = ("supervisor", "searcher", "writer", "checker")
 
@@ -453,28 +454,68 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     from .pages import FINISHED, STATUS_WORDS
     from .service import dsn_from_env
-    from .snapshot import export_run, write
+    from .snapshot import SnapshotStore, export_run, load, write
     from .store import open_store
 
-    try:
-        store = open_store(dsn_from_env())
-    except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
-        return _database_down(exc)
-    run = store.run(args.run_id)
-    if run is None:
-        print(f"There is no run {args.run_id} in this database.", file=sys.stderr)
-        return 2
+    fmt = args.format
+    if args.source:  # a run exported earlier as JSON: no database needed
+        if fmt == "json":
+            print("--from reads a run already exported as JSON; choose another --format.", file=sys.stderr)
+            return 2
+        try:
+            data = load(Path(args.source))
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        store: Any = SnapshotStore([data])
+        run = store.run(data["run"]["id"])
+    else:
+        if not args.run_id:
+            print("Name the run to export (its id), or a run exported as JSON with --from FILE.", file=sys.stderr)
+            return 2
+        try:
+            store = open_store(dsn_from_env())
+        except (psycopg.OperationalError, sqlite3.OperationalError) as exc:
+            return _database_down(exc)
+        run = store.run(args.run_id)
+        if run is None:
+            print(f"There is no run {args.run_id} in this database.", file=sys.stderr)
+            return 2
     if run["status"] not in FINISHED:
-        print(f"Run {args.run_id} is still {STATUS_WORDS.get(run['status'], run['status'])}; export it once it is done, stopped or failed.", file=sys.stderr)
+        print(f"Run {run['id']} is still {STATUS_WORDS.get(run['status'], run['status'])}; export it once it is done, stopped or failed.", file=sys.stderr)
         return 2
-    data = export_run(store, args.run_id)
+    if fmt in ("md", *EXPORT_PACK):
+        from .exportpack import ExportError, build
+        from .pages import run_markdown
+
+        try:
+            if fmt == "md":
+                text = run_markdown(store, run)
+                content = (text or "").encode("utf-8")
+            else:
+                content = build(store, run, fmt)[0]
+        except ExportError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        if args.out == "-":
+            if fmt == "docx":
+                print("A Word file is binary: choose a file with --out.", file=sys.stderr)
+                return 2
+            sys.stdout.write(content.decode("utf-8"))
+            return 0
+        path = Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        print(f"Run {run['id']} ({run['status']}): {fmt} -> {args.out} ({len(content) / 1024:.0f} KB)", file=sys.stderr)
+        return 0
+    data = export_run(store, run["id"])
     if args.out == "-":
         import json
 
         print(json.dumps(data, ensure_ascii=False, indent=1))
         return 0
     size = write(data, Path(args.out))
-    print(f"Run {args.run_id} ({run['status']}): {len(data['passages'])} passages, {len(data['pages'])} pages, {len(data['events'])} events -> {args.out} ({size / 1024:.0f} KB)", file=sys.stderr)
+    print(f"Run {run['id']} ({run['status']}): {len(data['passages'])} passages, {len(data['pages'])} pages, {len(data['events'])} events -> {args.out} ({size / 1024:.0f} KB)", file=sys.stderr)
     return 0
 
 
@@ -561,8 +602,10 @@ def main(argv: list[str] | None = None) -> int:
     ingest = sub.add_parser("ingest", help="fetch and store pages")
     ingest.add_argument("urls", nargs="+")
     ingest.set_defaults(func=cmd_ingest)
-    export = sub.add_parser("export", help="write a finished or stopped run as JSON, with what its page and margin need")
-    export.add_argument("run_id")
+    export = sub.add_parser("export", help="write a finished or stopped run as JSON, or as a file to keep: one HTML file, Word, BibTeX, RIS, a claims CSV or Markdown")
+    export.add_argument("run_id", nargs="?", help="the run's id (omit with --from)")
+    export.add_argument("--format", choices=["json", "md", *EXPORT_PACK], default="json", help="json (default: everything the page needs), md, html, docx, bib, ris or csv")
+    export.add_argument("--from", dest="source", help="a run already exported as JSON: build the file from it, with no database")
     export.add_argument("--out", default="-", help="the file to write (default: standard output)")
     export.set_defaults(func=cmd_export)
     rep = sub.add_parser("replay", help="render the recorded runs in replay/data as static pages (no server, no keys)")

@@ -47,7 +47,7 @@
 {% endif %}
 </div>
 {%- endmacro %}
-<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}" data-base="{{ root }}"{% if replay %} data-replay{% endif %}{% if hosted %} data-hosted="{{ hosted.kind }}"{% endif %}>
+<div id="run" data-run="{{ run.id }}" data-status="{{ run.status }}" data-last="{{ register[-1].seq if register else 0 }}" data-base="{{ root }}"{% if replay or standalone %} data-replay{% endif %}{% if hosted %} data-hosted="{{ hosted.kind }}"{% endif %}>
 
 {% if run.status in ("planning", "awaiting_plan") %}
 <main class="single">
@@ -356,6 +356,7 @@
       <ol class="sources">
         {% for src in sources %}
         <li value="{{ src.n }}"><button type="button" class="linkish" data-passage="{{ src.id }}">{{ src.title }}</button> <span class="meta">{{ "your file" if src.url.startswith("upload://") else src.domain }} · {{ "stored" if src.url.startswith("upload://") else "fetched" }} {{ src.fetched.strftime("%Y-%m-%d %H:%M") }} UTC{% if src.published %} · published {{ src.published }}{% endif %}</span>{{ type_line(src.label) }}
+          {%- if src.sha256 %}<span class="type hash">Text SHA-256 <code>{{ src.sha256 }}</code></span>{% endif %}
           {%- if src.copies %}<span class="type copies">Also found at {% for c in src.copies.copies %}<span class="addr">{{ c.url }}</span>{% if not loop.last %}, {% endif %}{% endfor %}, with the same text; cited here because {{ src.copies.why }}.</span>{% endif %}
           {%- if src.names_original %}<span class="type copies">This page names <span class="addr">{{ src.names_original }}</span> as its original, which this run did not read.</span>{% endif %}<span class="print-url">{{ src.url }}</span></li>
         {% endfor %}
@@ -405,4 +406,5 @@
 </div>
 {% endblock %}
 {% block scripts %}{% if replay and replay.passages %}<script type="application/json" id="passages">{{ replay.passages | tojson }}</script>
-{% endif %}<script src="{{ root }}static/run.js" defer></script>{% endblock %}
+{% elif standalone_passages %}<script type="application/json" id="passages">{{ standalone_passages | tojson }}</script>
+{% endif %}{% if inline_js %}<script>{{ inline_js }}</script>{% else %}<script src="{{ root }}static/run.js" defer></script>{% endif %}{% endblock %}

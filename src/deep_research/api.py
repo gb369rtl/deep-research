@@ -23,6 +23,7 @@ from . import __version__
 from .agents.supervisor import MAX_FOLLOW_UPS, TIERS
 from .costs import estimate, unpriced
 from .export import filename, money, outcome
+from .exportpack import FORMATS as EXPORT_PACK
 from .options import OptionsError, RunOptions, parse_options
 from .pages import FINISHED, STATUS_WORDS, configure, env_vars_as_code, passage_body, run_context, run_markdown
 from .service import AlreadyFinished, NotReady, ResearchService
@@ -164,6 +165,17 @@ def markdown_export(store: Any, run: dict[str, Any]) -> Response:
     )
 
 
+def pack_export(store: Any, run: dict[str, Any], kind: str) -> Response:
+    """One of the export pack's files (single HTML, Word, BibTeX, RIS, claims CSV) for a finished run."""
+    from .exportpack import ExportError, build
+
+    try:
+        data, media, name = build(store, run, kind)
+    except ExportError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 def passage_json(store: Any, passage_id: int) -> dict[str, Any]:
     rows = store.passages([passage_id])
     if passage_id not in rows:
@@ -254,6 +266,12 @@ def create_app(service: ResearchService) -> FastAPI:
     @app.get("/runs/{run_id}/report.md")
     def export_markdown(run_id: str):
         return markdown_export(store, run_or_404(run_id))
+
+    for _kind, (_file, _media) in EXPORT_PACK.items():
+        def export_file(run_id: str, _kind: str = _kind):
+            return pack_export(store, run_or_404(run_id), _kind)
+
+        app.add_api_route(f"/runs/{{run_id}}/{_file}", export_file, methods=["GET"], name=f"export_{_kind}")
 
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     def stop_json(run_id: str):

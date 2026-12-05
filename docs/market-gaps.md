@@ -108,3 +108,33 @@ each under Not confirmed. The receipt says what the gate removed.
 **Still open.** Scanned PDFs need OCR (they come back unreadable, and say so). A file's own sources are not followed. The
 rule for connecting sentences is a heuristic on their words (figures, "according to", "a study found"), so a claim worded
 without either could still pass through a connecting sentence; the citation check does not read connecting sentences.
+
+## 4. A report you can take away with its evidence
+
+**The gap.** The report is the product, and every export loses what makes it checkable. OpenAI's Deep Research exports to
+Markdown, Word and PDF, but the export drops the links ([OpenAI forum](https://community.openai.com/t/exporting-deep-research-reports/1149810));
+Claude's export names its files wrongly ([claude-code #28161](https://github.com/anthropics/claude-code/issues/28161));
+GPT Researcher's exports have open bugs ([#1617](https://github.com/assafelovic/gpt-researcher/issues/1617),
+[#1718](https://github.com/assafelovic/gpt-researcher/issues/1718)); STORM's export is "not planned"
+([#585](https://github.com/stanford-oval/storm/issues/585)); and sharing is "difficult"
+([HN](https://news.ycombinator.com/item?id=48298827)). Claude, ChatGPT and Perplexity share through links tied to their
+platform. Nobody ships the report with the passages it rests on.
+
+**What was built.** [Take a report away with its evidence](../README.md#take-a-report-away-with-its-evidence), from the run page,
+the API and `deep-research export`:
+
+- One HTML file with the stylesheet, script and every cited passage inside: the margin and the highlighted words work
+  offline, and a Content-Security-Policy with the hashes of exactly that script and style lets nothing else run.
+- A Word file with a real footnote for each citation (source, address, fetch time, text hash, the supporting words),
+  written with the standard library, so no new dependency; python-docx opens it.
+- BibTeX and RIS with one entry for each page cited, the access date the day the page was fetched, and the SHA-256 of
+  the text read in the note.
+- A CSV claims table, one row for each citation: the claim, the status, the words found in the source, the source's
+  address, type and dates, and the hash.
+- The same on the hosted version, for the visitor's own session, where it matters most: everything is deleted after
+  30 minutes.
+
+**Still open.** The BibTeX entries are `@online` with a note, not enriched from a DOI or a publisher record; CSL-JSON is
+not written (Zotero reads BibTeX and RIS). The Word file has no table of contents or page headers. The file shows the
+SHA-256 of the text read, but a reader cannot recompute it from the file alone (it holds the cited passages, not the whole
+page).
