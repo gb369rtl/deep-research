@@ -5,6 +5,19 @@ and papers, made in December 2026. Each section says what the gap is, the eviden
 use it, and what is still open. Numbers about this product come from [RESULTS.md](../RESULTS.md); anything not
 measured says so.
 
+| # | Gap | What exists now | Still open |
+|---|---|---|---|
+| 1 | [Checking a draft that already exists](#1-checking-a-draft-that-already-exists) | Check my draft: web app, hosted, CLI, API | The checker's false-accept rate on drafts |
+| 2 | [Verification inside your own AI tool](#2-verification-inside-the-users-own-ai-tool) | MCP server, Claude Code plugin, Codex, Cursor, Gemini CLI and Antigravity snippets | Not run inside a real Claude Code, Codex or Cursor session from the build machine; needs a licence for the plugin directory |
+| 3 | [Your own files as the only sources](#3-your-own-files-as-the-only-sources-enforced) | Upload PDF, DOCX, Markdown, text, HTML; held in code; hosted within caps | Scanned PDFs; the rule for connecting sentences is a heuristic |
+| 4 | [A report you can take away with its evidence](#4-a-report-you-can-take-away-with-its-evidence) | One offline HTML file, Word with footnotes, BibTeX, RIS, claims CSV | CSL-JSON; no DOI enrichment |
+| 5 | [Is the report still true?](#5-is-the-report-still-true-a-claim-level-re-check) | `recheck`, `watch` for cron, versions, in the web app and hosted | No new search ("new evidence"), no re-run of the approved plan |
+| 6 | [A recency window and constraints](#6-a-recency-window-and-constraints-held-in-code) | Window held three times in code; constraints tested after the citation check | The constraint check's error rate; page dates are the page's own metadata |
+| 7 | [A model you host](#7-a-model-you-host-with-no-api-cost) | `local:` and `compat:` for every role, no key, no API cost | No real local model was run: nothing here is measured on one |
+
+Not built from the research notes' list: scholarly search with open-access full text by DOI (feature 7 there, "optional" and a
+crowded market), a follow-up that reuses stored pages (second wave), mid-run steering, and flagging machine-written pages.
+
 ## 1. Checking a draft that already exists
 
 **The gap.** People are fined, refunded and retracted over drafts they already wrote, often with an AI tool, whose
