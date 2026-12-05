@@ -138,3 +138,32 @@ the API and `deep-research export`:
 not written (Zotero reads BibTeX and RIS). The Word file has no table of contents or page headers. The file shows the
 SHA-256 of the text read, but a reader cannot recompute it from the file alone (it holds the cited passages, not the whole
 page).
+
+## 5. Is the report still true? A claim-level re-check
+
+**The gap.** Reports go stale and nothing says where. Elicit moved Alerts to Routines that "update an existing artifact"
+([Elicit](https://support.elicit.com/en/articles/14757570-elicit-alerts)); Perplexity Tasks, ChatGPT and Gemini scheduled
+tasks produce a fresh summary, with no diff and no re-verification
+([Perplexity](https://intercom.help/perplexity-ai/en/articles/11521526-perplexity-tasks)); a customer asked for the same in
+Lightdash ([#31092](https://github.com/lightdash/lightdash/issues/31092)); a re-run destroyed a report
+([dismech #12700](https://github.com/monarch-initiative/dismech/issues/12700)); and claim-level update beats full replay
+([arXiv 2608.28643](https://arxiv.org/abs/2608.28643)). Nobody offers a claim-level diff with re-verification on the open web.
+
+**What was built.** [Re-check a saved report, and watch it](../README.md#is-the-report-still-true-re-check-it-and-watch-it):
+
+- `deep-research recheck` (and the run page, and an uploaded `run.json`) reads every cited page again and marks each cited
+  passage unchanged, changed or gone, by its words and by the text hash; each cited sentence is unchanged, still supported
+  after a change, weaker, no longer supported, source gone or not re-checked.
+- Only the sentences whose sources changed are checked again (the words the check quoted before, if still there; else the
+  word match, or the checker model), so an unchanged report costs the fetches only.
+- Every re-check is a new version (2, 3, ...), as JSON and as a digest that leads with what changed; the report and earlier
+  versions are never overwritten.
+- `deep-research watch` for cron: keeps each version in a folder and prints only when a claim moved.
+- The hosted version re-checks the report in the visitor's session, or an uploaded file, under the same guard and limits as
+  Check my draft; no scheduling there, because sessions are deleted.
+
+**Still open.** It does not search again, so "new evidence" since the report is not found: that is a new run. The
+"re-run the approved plan" option is not built. The word match cannot see a negation: a source that now says the opposite,
+in the claim's own words, can read as "still supported" without a checker model (the digest says which method judged).
+Passages are compared word for word (whitespace collapsed), so a page whose text extraction changes, a new template for
+example, reads as changed when only its layout moved; its claims are then checked again, not dropped.

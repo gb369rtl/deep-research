@@ -10,6 +10,8 @@
   <li><a href="{{ root }}runs/{{ run.id }}/report.docx" download>Word, with a footnote for each citation</a></li>
   <li><a href="{{ root }}runs/{{ run.id }}/sources.bib" download>Sources as BibTeX</a> · <a href="{{ root }}runs/{{ run.id }}/sources.ris" download>RIS</a></li>
   <li><a href="{{ root }}runs/{{ run.id }}/claims.csv" download>Claims as a CSV table</a></li>
+  <li><a href="{{ root }}runs/{{ run.id }}/run.json" download>The whole run as JSON, to re-check it later</a></li>
+  <li><form method="post" action="{{ root }}runs/{{ run.id }}/recheck" class="inline"><button type="submit" class="linkish">Re-check it against the live pages</button></form></li>
   {% endif %}
   <li><button type="button" class="linkish" data-print hidden>Print, or save as PDF</button></li>
   {% endif %}

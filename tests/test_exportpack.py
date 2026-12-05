@@ -185,7 +185,7 @@ def test_the_single_html_file_runs_offline_and_carries_every_cited_passage(done,
 def test_the_run_page_offers_the_whole_pack_and_the_margin_shows_the_hash(done, store):
     http, run_id, run = done
     page = http.get(f"/runs/{run_id}").text
-    for name in ("report.md", "report.html", "report.docx", "sources.bib", "sources.ris", "claims.csv"):
+    for name in ("report.md", "report.html", "report.docx", "sources.bib", "sources.ris", "claims.csv", "run.json"):
         assert f'href="/runs/{run_id}/{name}" download' in page
     assert re.search(r'<span class="type hash">Text SHA-256 <code>[0-9a-f]{64}</code></span>', page)
     pid = next(iter(cited(store, run)))
@@ -251,7 +251,7 @@ def test_hosted_a_visitor_takes_the_pack_away_and_other_visitors_cannot(fake, si
     assert mine.post(f"/api/runs/{run_id}/plan", json={"plan": plan}).status_code == 200
     assert hosted_wait(mine, run_id, {"done", "failed", "stopped"})["status"] == "done"
     page = mine.get(f"/runs/{run_id}").text
-    for name in ("report.html", "report.docx", "sources.bib", "sources.ris", "claims.csv"):
+    for name in ("report.html", "report.docx", "sources.bib", "sources.ris", "claims.csv", "run.json"):
         assert f'href="/runs/{run_id}/{name}" download' in page
         got = mine.get(f"/runs/{run_id}/{name}")
         assert got.status_code == 200 and got.headers["content-disposition"].startswith("attachment")

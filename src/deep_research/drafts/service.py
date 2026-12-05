@@ -69,10 +69,46 @@ class DraftChecks:
     def start(self, draft: Draft, *, name: str = "", check_id: str | None = None, spend_cap_usd: float | None = None, judged: bool = True) -> str:
         check_id = check_id or new_check_id()
         meta = {"id": check_id, "draft": {"title": draft.title or name or "Your draft", "name": name, "format": draft.format},
-                "progress": {"stage": "reading", "done": 0, "total": len(draft.sources[: self.options.max_sources])},
-                "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "method": "model" if judged and self.judge else "words", "judge": self.judge_name if judged and self.judge else None,
-                "spend_cap_usd": spend_cap_usd}
+                "progress": {"stage": "reading", "done": 0, "total": len(draft.sources[: self.options.max_sources])}}
+
+        def run(options: CheckOptions, progress: Callable[[dict[str, Any]], None], stopping: Callable[[], bool]) -> dict[str, Any]:
+            return check_draft(draft, fetcher=self.fetcher, store=self.store, options=options, progress=progress, stopping=stopping, check_id=check_id, name=name)
+
+        return self._launch(check_id, meta, name, spend_cap_usd, judged, run)
+
+    def start_recheck(self, saved: dict[str, Any], *, check_id: str | None = None, spend_cap_usd: float | None = None, judged: bool = True) -> str:
+        """Re-check a saved run (`deep-research export`): read its cited pages again, in the background, as the next version.
+
+        The record is kept like a draft check's, named "recheck:<run id>", so its version is one more than the re-checks
+        of that run already kept here; the saved report and earlier re-checks are never changed.
+        """
+        from ..recheck import FORMAT, RecheckOptions, check_export, new_recheck_id, recheck
+
+        saved = check_export(saved)
+        run = saved["run"]
+        name = f"recheck:{run['id']}"
+        version = 2 + sum(1 for c in self.store.checks(1000) if c.get("name") == name)
+        check_id = check_id or new_recheck_id()
+        title = (run["report"].get("title") or run["question"])
+        sources = len({p["url"] for p in saved.get("passages", [])})
+        meta = {"format": FORMAT, "id": check_id, "draft": {"title": f"Re-check: {title}", "name": name, "format": "run"},
+                "of": {"run_id": run["id"], "title": title, "question": run["question"]}, "report_version": version,
+                "progress": {"stage": "reading", "done": 0, "total": min(sources, self.options.max_sources)}}
+
+        def go(options: CheckOptions, progress: Callable[[dict[str, Any]], None], stopping: Callable[[], bool]) -> dict[str, Any]:
+            return recheck(saved, fetcher=self.fetcher, store=self.store, options=RecheckOptions(
+                max_sources=self.options.max_sources, max_claims=self.options.max_citations, judge=options.judge, judge_name=options.judge_name, workers=options.workers),
+                progress=progress, stopping=stopping, check_id=check_id, version=version)
+
+        return self._launch(check_id, meta, name, spend_cap_usd, judged, go)
+
+    def _launch(
+        self, check_id: str, meta: dict[str, Any], name: str, spend_cap_usd: float | None, judged: bool,
+        run: Callable[[CheckOptions, Callable[[dict[str, Any]], None], Callable[[], bool]], dict[str, Any]],
+    ) -> str:
+        meta |= {"started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                 "method": "model" if judged and self.judge else "words", "judge": self.judge_name if judged and self.judge else None,
+                 "spend_cap_usd": spend_cap_usd}
         self.store.save_check(check_id, "reading", meta, name=name)
         meter = Meter(check_id, cap=spend_cap_usd)
         with self._lock:
@@ -94,8 +130,7 @@ class DraftChecks:
 
         def work() -> None:
             try:
-                result = check_draft(draft, fetcher=self.fetcher, store=self.store, options=options, progress=progress,
-                                     stopping=stopping, check_id=check_id, name=name)
+                result = run(options, progress, stopping)
                 rows = list(meter.rows)
                 result["usage"] = {
                     "calls": len(rows),

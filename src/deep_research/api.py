@@ -312,7 +312,9 @@ def create_app(service: ResearchService) -> FastAPI:
     from .drafts.example import EXAMPLE_DRAFT
     from .drafts.page import check_context
     from .drafts.service import DraftChecks
-    from .drafts.web import SELF_HOSTED, draft_from, export_response, no_citations, record_json
+    from .drafts.web import SELF_HOSTED, draft_from, export_response, no_citations, record_json, saved_run_from
+    from .recheck import RecheckError, is_recheck, recheck_context
+    from .snapshot import export_run
 
     judge, judge_name = check_judge(service)
     checks = DraftChecks(
@@ -321,8 +323,9 @@ def create_app(service: ResearchService) -> FastAPI:
     )
     app.state.checks = checks
 
-    def check_page(request: Request, *, error: str = "", text: str = "", status_code: int = 200):
-        context = {"checks": store.checks(50), "limits": SELF_HOSTED, "judge_name": judge_name, "error": error, "text": text, "example_draft": EXAMPLE_DRAFT}
+    def check_page(request: Request, *, error: str = "", text: str = "", status_code: int = 200, recheck_error: str = ""):
+        context = {"checks": store.checks(50), "limits": SELF_HOSTED, "judge_name": judge_name, "error": error, "text": text, "example_draft": EXAMPLE_DRAFT,
+                   "recheck_error": recheck_error}
         return templates.TemplateResponse(request, "check_new.html", context, status_code=status_code)
 
     def check_or_404(check_id: str) -> dict[str, Any]:
@@ -355,7 +358,45 @@ def create_app(service: ResearchService) -> FastAPI:
 
     @app.get("/checks/{check_id}", response_class=HTMLResponse)
     def check_view(request: Request, check_id: str):
-        return templates.TemplateResponse(request, "check.html", check_context(check_or_404(check_id)))
+        record = check_or_404(check_id)
+        if is_recheck(record.get("data")):
+            return templates.TemplateResponse(request, "recheck.html", recheck_context(record))
+        return templates.TemplateResponse(request, "check.html", check_context(record))
+
+    # ---- Re-check a saved report: every page it cites read again, and which claims still stand
+    def start_recheck(saved: dict[str, Any]) -> str:
+        try:
+            return checks.start_recheck(saved)
+        except RecheckError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    def saved_run_of(run_id: str) -> dict[str, Any]:
+        run = run_or_404(run_id)
+        if run["status"] not in FINISHED or not run.get("report"):
+            raise HTTPException(409, "Only a finished report can be re-checked; this run has not ended with one.")
+        return export_run(store, run_id)
+
+    @app.post("/api/runs/{run_id}/recheck")
+    def recheck_run_json(run_id: str):
+        check_id = start_recheck(saved_run_of(run_id))
+        return {"id": check_id, "url": f"/checks/{check_id}"}
+
+    @app.post("/runs/{run_id}/recheck")
+    def recheck_run_form(run_id: str):
+        return RedirectResponse(f"/checks/{start_recheck(saved_run_of(run_id))}", status_code=303)
+
+    @app.post("/api/rechecks")
+    async def recheck_upload_json(request: Request):
+        check_id = start_recheck(await saved_run_from(request, SELF_HOSTED))
+        return {"id": check_id, "url": f"/checks/{check_id}"}
+
+    @app.post("/rechecks")
+    async def recheck_upload_form(request: Request):
+        try:
+            check_id = start_recheck(await saved_run_from(request, SELF_HOSTED))
+        except HTTPException as exc:
+            return check_page(request, recheck_error=str(exc.detail), status_code=exc.status_code)
+        return RedirectResponse(f"/checks/{check_id}", status_code=303)
 
     @app.get("/api/checks/{check_id}")
     def check_record(check_id: str):

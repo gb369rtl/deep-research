@@ -82,6 +82,35 @@ async def draft_from(request: Request, limits: DraftLimits) -> tuple[Draft, str]
         raise HTTPException(400, str(exc)) from None
 
 
+async def saved_run_from(request: Request, limits: DraftLimits) -> dict[str, Any]:
+    """The saved run (run.json) a request carries: an uploaded file (field "file") or the JSON itself as the body. Checked before it is used."""
+    from ..recheck import RecheckError, check_export
+
+    ctype = request.headers.get("content-type", "")
+    try:
+        if ctype.startswith("multipart/form-data"):
+            form = await request.form(max_files=1, max_fields=4, max_part_size=limits.upload_bytes + 1)
+            upload = form.get("file")
+            if upload is None or isinstance(upload, str) or not getattr(upload, "filename", ""):
+                raise RecheckError("Choose the run.json of the report to re-check: it is on the report's page, under Export.")
+            raw = await upload.read(limits.upload_bytes + 1)
+        elif ctype.startswith("application/json"):
+            raw = await request.body()
+        else:
+            raise RecheckError("Send the saved run (run.json) as an uploaded file or as the JSON body.")
+        if len(raw) > limits.upload_bytes:
+            raise HTTPException(413, f"That file is larger than {limits.upload_bytes / 1e6:.1f} MB, the most this server reads.")
+        return check_export(json.loads(raw))
+    except RecheckError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "That file is not JSON. Choose the run.json from a report's page.") from None
+    except HTTPException:
+        raise
+    except Exception:  # the multipart parser's limits
+        raise HTTPException(400, "The file could not be read from that request. Reload the page and try again.") from None
+
+
 def no_citations(draft: Draft) -> None:
     if not draft.sources and not any(c.url is None for s in draft.sentences for c in s.citations):
         uncited = sum(1 for s in draft.sentences if s.uncited_fact)
@@ -97,9 +126,29 @@ EXPORTS = {
 }
 
 
+def recheck_export(record: dict[str, Any], fmt: str) -> Response:
+    """A re-check's digest (md), its claims table (csv) or the version itself (json), to keep."""
+    from ..recheck import to_csv as claims_csv
+    from ..recheck import to_json as as_json
+    from ..recheck import to_markdown as digest
+
+    writers = {"md": ("text/markdown; charset=utf-8", digest), "csv": ("text/csv; charset=utf-8", claims_csv), "json": ("application/json; charset=utf-8", as_json)}
+    if fmt not in writers:
+        raise HTTPException(404, "A re-check's exports are .md, .csv and .json.")
+    if record["status"] not in ("done", "stopped") or not (record.get("data") or {}).get("sentences"):
+        raise HTTPException(409, "The re-check is still working; its results can be downloaded once it ends.")
+    media, write = writers[fmt]
+    result = record["data"]
+    return Response(write(result), media_type=media, headers={"Content-Disposition": f'attachment; filename="recheck-v{result["report_version"]}-{result["of"]["run_id"]}.{fmt}"'})
+
+
 def export_response(record: dict[str, Any] | None, fmt: str) -> Response:
     if record is None:
         raise HTTPException(404, "There is no such check.")
+    from ..recheck import is_recheck
+
+    if is_recheck(record.get("data")):
+        return recheck_export(record, fmt)
     if fmt not in EXPORTS:
         raise HTTPException(404, "Exports are .json, .csv, .md and .html.")
     if record["status"] not in ("done", "stopped") or not (record.get("data") or {}).get("sentences"):
