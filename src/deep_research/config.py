@@ -22,7 +22,10 @@ ROLE_ENV = {role: f"DEEP_RESEARCH_{role.upper()}" for role in ROLES}
 
 SEARCH_KEYS = {"tavily": "TAVILY_API_KEY", "exa": "EXA_API_KEY", "brave": "BRAVE_API_KEY"}
 SEARCH_LABELS = {"tavily": "Tavily", "exa": "Exa", "brave": "Brave", "local": "Demo corpus", "listed": "none: only the pages you list"}
-PROVIDER_LABELS = {"anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Gemini", "openrouter": "OpenRouter", "scripted": "Scripted"}
+PROVIDER_LABELS = {
+    "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Gemini", "openrouter": "OpenRouter", "scripted": "Scripted",
+    "local": "Local model", "compat": "OpenAI-compatible endpoint",
+}
 DEFAULT_SEARCH = "tavily"
 
 
@@ -36,6 +39,10 @@ class RoleModel:
     @property
     def label(self) -> str:
         return ROLE_LABELS[self.role]
+
+    @property
+    def provider_label(self) -> str:
+        return PROVIDER_LABELS.get(self.provider, self.provider)
 
 
 @dataclass(frozen=True)
@@ -85,13 +92,17 @@ class Config:
         }
 
 
+MODEL_ENV = "DEEP_RESEARCH_MODEL"
+
+
 def roles_from(flags: Mapping[str, str | None] | None = None, env: Mapping[str, str] | None = None) -> Roles:
-    """Model per role: a command-line flag wins, then DEEP_RESEARCH_<ROLE>, then the default."""
+    """Model per role: a command-line flag wins, then DEEP_RESEARCH_<ROLE>, then --model / DEEP_RESEARCH_MODEL (every role), then the default."""
     env = os.environ if env is None else env
     flags = flags or {}
+    everything = (flags.get("model") or env.get(MODEL_ENV, "") or "").strip()
     r = Roles()
     for role in ROLES:
-        value = flags.get(role) or env.get(ROLE_ENV[role], "").strip()
+        value = flags.get(role) or env.get(ROLE_ENV[role], "").strip() or everything
         if value:
             setattr(r, role, value)
     return r
@@ -102,7 +113,19 @@ def _join(words: list[str]) -> str:
 
 
 def _key_set(provider: str, env: Mapping[str, str]) -> bool:
+    """The provider can be called: its key is set, or it needs none (a local model), or it has the address it needs (an endpoint)."""
+    if provider == "local":
+        return True
+    if provider == "compat":
+        return bool(env.get("COMPAT_LLM_BASE_URL"))
     return any(env.get(v) for v in KEY_VARS.get(provider, ()))
+
+
+def key_hint(provider: str) -> str:
+    """What to set for a provider that cannot be called yet, as the variables' names."""
+    if provider == "compat":
+        return "COMPAT_LLM_BASE_URL"
+    return " or ".join(KEY_VARS.get(provider, ()))
 
 
 def search_name(env: Mapping[str, str] | None = None) -> str:
@@ -110,8 +133,12 @@ def search_name(env: Mapping[str, str] | None = None) -> str:
     return (env.get("DEEP_RESEARCH_SEARCH") or DEFAULT_SEARCH).strip().lower()
 
 
-def live_config(roles: Roles, env: Mapping[str, str] | None = None) -> Config:
-    """Describe a real-research server, and say what to set for anything that is missing."""
+def live_config(roles: Roles, env: Mapping[str, str] | None = None, *, check_local: bool = False) -> Config:
+    """Describe a real-research server, and say what to set for anything that is missing.
+
+    `check_local` asks a local model's server (one quick request) whether it is running and has the model, so the server can say
+    "No local model server at ..." before a run starts; it is for the command line, not for tests or a page that is only shown.
+    """
     env = os.environ if env is None else env
     search_problems: list[str] = []
     problems: list[str] = []
@@ -147,10 +174,26 @@ def live_config(roles: Roles, env: Mapping[str, str] | None = None) -> Config:
     for provider, who in missing.items():
         var, *alternatives = KEY_VARS[provider]
         alt = f" (or {alternatives[0]})" if alternatives and provider == "gemini" else ""
+        if provider == "compat":
+            var, alt = "COMPAT_LLM_BASE_URL", ""
         verb = "uses" if who == ["supervisor"] or who == ["writer"] or who == ["checker"] else "use"
         problems.append(f"Set {var}{alt}: the {_join(who)} {verb} {PROVIDER_LABELS[provider]} models.")
+    if check_local:
+        problems += local_problems([(m.role, m.model) for m in models if m.provider == "local"])
 
     return Config(mode="live", search=search, roles=tuple(models), search_problems=tuple(search_problems), model_problems=tuple(problems))
+
+
+def local_problems(roles: list[tuple[str, str]]) -> list[str]:
+    """For each distinct local model a role uses: the sentence that says its server is not there, or lacks the model. Nothing when all is well."""
+    from .llm import check_endpoint
+
+    out: list[str] = []
+    for model in dict.fromkeys(m for _, m in roles):
+        check = check_endpoint("local", model=model)
+        if not check.ok and check.message not in out:
+            out.append(check.message)
+    return out
 
 
 def demo_config(note: str = "", examples: tuple[str, ...] = ()) -> Config:
@@ -158,8 +201,13 @@ def demo_config(note: str = "", examples: tuple[str, ...] = ()) -> Config:
     return Config(mode="demo", search="local", roles=roles, note=note, examples=tuple(examples))
 
 
-def any_key_set(env: Mapping[str, str] | None = None) -> bool:
-    """True when any search or model key is set: the user means to research for real."""
+def any_key_set(env: Mapping[str, str] | None = None, roles: Roles | None = None) -> bool:
+    """True when any search or model key is set, or a role is put on a local model or an endpoint: the user means to research for real."""
     env = os.environ if env is None else env
-    names = list(SEARCH_KEYS.values()) + [v for vars_ in KEY_VARS.values() for v in vars_]
-    return any(env.get(v) for v in names)
+    names = list(SEARCH_KEYS.values()) + [v for vars_ in KEY_VARS.values() for v in vars_] + ["LOCAL_LLM_BASE_URL", "COMPAT_LLM_BASE_URL"]
+    if any(env.get(v) for v in names):
+        return True
+    chosen = [env.get(MODEL_ENV, ""), *(env.get(v, "") for v in ROLE_ENV.values())]
+    if roles is not None:
+        chosen += [getattr(roles, role) for role in ROLES]
+    return any(spec.strip().lower().startswith(("local:", "compat:")) for spec in chosen)

@@ -157,7 +157,9 @@
 
     <section aria-labelledby="h-cost" class="choices" id="cost">
       <h2 id="h-cost">Cost</h2>
-      {% if estimate and estimate.stand_in %}
+      {% if estimate and estimate.local %}
+      <p class="estimate" id="estimate" data-stand-in="true"><strong>$0.00</strong>: every role runs on a local model, with no API cost. {{ estimate.basis }}</p>
+      {% elif estimate and estimate.stand_in %}
       <p class="estimate" id="estimate" data-stand-in="true"><strong>$0.00</strong>: the scripted stand-in models cost nothing.</p>
       {% elif estimate %}
       <p class="estimate" id="estimate" data-spent="{{ estimate.spent }}" data-per="{{ estimate.per_question }}" data-per-full="{{ estimate.per_question_full }}" data-fixed="{{ estimate.fixed }}" data-fixed-full="{{ estimate.fixed_full }}" data-follow-ups="{{ estimate.follow_ups }}">
@@ -262,7 +264,7 @@
         <tbody>
           <tr><th>Plan</th><td>{{ (run.plan or []) | length }} sub-questions{% if run.tier %}; judged {{ run.tier }}{% endif %}</td></tr>
           <tr><th>Read</th><td>{{ options.describe() }}</td></tr>
-          <tr><th>Cost so far</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          <tr><th>Cost so far</th><td>{% if local_note(run.usage) == "local model, no API cost" %}local model, no API cost{% else %}{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ "local, no API cost" if u.billing == "local" else u.cost_usd | money }}{% endfor %}{% endif %}</td></tr>
           {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
           {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}
           {% if run.finished_at %}<tr><th>Time</th><td>{{ ((run.finished_at - run.started_at).total_seconds() / 60) | round(1) }} min</td></tr>{% endif %}
@@ -407,7 +409,7 @@
           {% if hosted %}
           <tr><th>Cost</th><td>{{ run.cost_usd | spend if run.cost_usd is not none else "not known" }}{% if hosted.kind == "key" %} on your key{% endif %}{% if spend %} ({{ "{:,}".format(spend.input_tokens + spend.cache_read_tokens) }} tokens in, {{ "{:,}".format(spend.output_tokens) }} out){% endif %}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | spend }}{% endfor %}</td></tr>
           {% else %}
-          <tr><th>Cost</th><td>{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ u.cost_usd | money }}{% endfor %}</td></tr>
+          <tr><th>Cost</th><td>{% if local_note(run.usage) == "local model, no API cost" %}local model, no API cost{% else %}{{ run.cost_usd | money if run.cost_usd is not none else "not known" }}{% for role, u in (run.usage or {}).items() %} · {{ role }} {{ "local, no API cost" if u.billing == "local" else u.cost_usd | money }}{% endfor %}{% endif %}</td></tr>
           {% endif %}
           {% if options.estimate %}<tr><th>Estimated</th><td>about {{ options.estimate[0] | money }}, up to {{ options.estimate[1] | money }} at the full budget (before the search)</td></tr>{% endif %}
           {% if options.spend_cap_usd %}<tr><th>Spend cap</th><td>{{ options.spend_cap_usd | money }}</td></tr>{% endif %}

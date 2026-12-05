@@ -231,3 +231,6 @@ def test_the_landing_page_shows_how_to_use_it_with_your_own_ai_tool(site):
     assert "deep-research-mcp" in door and "[mcp_servers.deep-research]" in door and '"mcpServers"' in door
     assert "store_page" in door and "check_claim" in door and "no API key" in door
     assert 'href="https://github.com/gb369rtl/deep-research#use-it-with-your-own-ai-tool"' in door
+    # Beyond the agents' tools: the research itself on a model you host, and a report kept true from cron.
+    assert "export DEEP_RESEARCH_MODEL=local:qwen3:8b" in door and "no key and no API cost" in door and 'href="https://github.com/gb369rtl/deep-research#run-it-on-a-model-you-host"' in door
+    assert "deep-research recheck --from run.json" in door and "deep-research watch" in door

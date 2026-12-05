@@ -189,6 +189,8 @@ def summarise_usage(rows: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any
     cost_known = True
     for u in rows:
         role = by_role.setdefault(u["role"], {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": 0.0})
+        # "local": every call of the role ran on a model the person hosts (no API cost); "mixed": some did; "api": none did.
+        role["billing"] = u.get("billing", "api") if "billing" not in role or role["billing"] == u.get("billing", "api") else "mixed"
         for k in ("input_tokens", "output_tokens", "cache_read_tokens"):
             role[k] += u.get(k) or 0
         if u.get("cost_usd") is None:

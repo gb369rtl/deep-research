@@ -103,11 +103,24 @@ def _made_with(settings: dict[str, Any], listed_pages: bool = False) -> str:
     return f"Search: {search}. Models: {roles}."
 
 
+def local_note(usage: dict[str, Any] | None) -> str:
+    """"local model, no API cost" when every role ran on the person's own model; the roles that did, when only some did; else nothing."""
+    roles = {r: (u or {}).get("billing") for r, u in (usage or {}).items()}
+    if roles and all(b == "local" for b in roles.values()):
+        return "local model, no API cost"
+    some = [r for r, b in roles.items() if b == "local"]
+    return f"the {', '.join(some)} ran on a local model, with no API cost" if some else ""
+
+
 def _cost(run: dict[str, Any]) -> str:
     cost = run.get("cost_usd")
+    note = local_note(run.get("usage"))
+    if note == "local model, no API cost":
+        return note
     if cost is None:
         return "not known"
-    return "<$0.01" if 0 < cost < 0.01 else f"${cost:.2f}"
+    base = "<$0.01" if 0 < cost < 0.01 else f"${cost:.2f}"
+    return f"{base} ({note})" if note else base
 
 
 def stop_where(stop: dict[str, Any]) -> str:
