@@ -22,7 +22,7 @@ from .agents.supervisor import TIERS
 from .config import ROLE_LABELS, Config
 from .copies import same_address
 from .costs import Estimate
-from .export import gathered_markdown, money, number_citations, number_findings, outcome, released_words, report_markdown, unconfirmed_why
+from .export import gathered_markdown, local_note, money, number_citations, number_findings, outcome, released_words, report_markdown, unconfirmed_why
 from .options import MAX_URLS, RunOptions
 
 TEMPLATES = Path(__file__).resolve().parent / "web" / "templates"
@@ -58,7 +58,7 @@ def configure(env: Any, config: Config, *, root: str = "/") -> None:
     env.globals.update(
         config=config, role_labels=ROLE_LABELS, status_words=STATUS_WORDS,
         kinds=labels.KINDS, kind_names=labels.NAMES, kind_examples=labels.EXAMPLES,
-        released_words=released_words, unconfirmed_why=unconfirmed_why,
+        released_words=released_words, unconfirmed_why=unconfirmed_why, local_note=local_note,
         root=root, replay=None, hosted=None,
     )
     env.filters["money"] = money

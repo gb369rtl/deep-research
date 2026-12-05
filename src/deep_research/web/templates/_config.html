@@ -22,7 +22,7 @@
   <table class="register">
     <tbody>
       <tr><th>Search</th><td>{% if config.web_search %}{{ config.search_label }}{% else %}none; only pages you list{% endif %}</td></tr>
-      {% for r in config.roles %}<tr><th>{{ r.label }}</th><td>{% if r.provider %}{{ r.model }} <span class="meta">({{ r.provider }})</span>{% else %}{{ r.spec }}{% endif %}</td></tr>{% endfor %}
+      {% for r in config.roles %}<tr><th>{{ r.label }}</th><td>{% if r.provider %}{{ r.model }} <span class="meta">({{ r.provider }}{% if r.provider == "local" %}: local model, no API cost{% elif r.provider == "compat" %}: your own endpoint{% endif %})</span>{% else %}{{ r.spec }}{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   {% endif %}

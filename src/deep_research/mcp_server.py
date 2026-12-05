@@ -57,12 +57,12 @@ def _truthy(value: str | None) -> bool:
 
 
 def _credentials(provider: str, env: Mapping[str, str]) -> tuple[bool, str]:
-    from .llm.factory import KEY_VARS
+    """Whether the checker's provider can be called, and what to set if not: a local model needs no key, an endpoint needs its address."""
+    from .config import _key_set, key_hint
 
-    names = KEY_VARS.get(provider, ())
-    if provider == "scripted" or not names:
+    if provider == "scripted":
         return True, ""
-    return any(env.get(v) for v in names), " or ".join(names)
+    return _key_set(provider, env), key_hint(provider)
 
 
 class Workspace:

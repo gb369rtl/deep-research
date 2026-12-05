@@ -69,6 +69,20 @@ Properties of the build after adding the recency window and the constraint check
 | How often the constraint check wrongly moves a sentence, or lets a violation through | not measured yet: needs labelled sentence-and-constraint pairs and a model key |
 | Cost of the constraint pass on a real run | not measured yet: it needs a real run (about one checker call for every eight sentences) |
 
+## A model you host (2026-12-05)
+
+Properties of the build after updating the vendored `llm` package to agentllm `244e241` (from `ac3a697`: the `local:` and `compat:` providers, streaming, a usage record that says whether a call was billed) and wiring it in, on the Linux server below. No model server is installed on this machine, so nothing below used a real local model.
+
+| What | Result |
+|---|---|
+| Test suite | 321 of 321 passed on PostgreSQL 19 and 321 of 321 on SQLite; 312 before this feature, 9 added (`test_local_model.py`); the vendored copy changed 9 source files and left the 312 passing |
+| A call to a fake OpenAI-compatible server on 127.0.0.1 | `local:qwen3:8b` through the spend meter: 120 tokens in, 30 out, cost 0.0, billing "local", a $0.01 cap never touched; the request carried no `Authorization` header with the OpenAI key that was set in the environment |
+| The check before a run | a server with the model: ready; a server without it: the sentence that names the model and the `ollama pull` that fixes it; a closed port: "No local model server at http://127.0.0.1:... Start one (with Ollama: `ollama serve`) or set LOCAL_LLM_BASE_URL ...", said once for four roles |
+| A whole run with every role reporting itself as a local model (scripted) and a $0.01 spend cap | finished, cost 0.0, every role's usage recorded as local; the plan, the receipt and the Markdown export said "local model, no API cost" |
+| A defect found on the way | the searcher's running total started as an API call's usage, so a local model's calls summed to "mixed"; it now starts as the kind of usage its model reports |
+| In the hosted container (the image with the updated package) | idle 97.8 MiB (`docker stats`); a stand-in run: cgroup peak 138.0 MiB; the hosted version refuses a local model ("Choose one of the models offered."); no console error |
+| How well a real local model researches; the checker's error rate on one (`eval calibrate`) | not measured yet: needs a model server (none is installed here) |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.

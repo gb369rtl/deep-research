@@ -47,7 +47,12 @@ args = ["--from", "git+{{ replay.repo }}", "deep-research-mcp"]</code></pre>
     <p>Cursor, Gemini CLI and Antigravity, in their MCP settings:</p>
     <pre class="code"><code>{"mcpServers": {"deep-research": {"command": "uvx",
   "args": ["--from", "git+{{ replay.repo }}", "deep-research-mcp"]}}}</code></pre>
-    <p><a href="{{ replay.repo }}#use-it-with-your-own-ai-tool">Every snippet, what each tool does, and how it stays safe</a>.</p>
+    <p>Or run the research itself on a model you host (Ollama, LM Studio, llama.cpp, vLLM): no key and no API cost, and the run says so.</p>
+    <pre class="code"><code>export DEEP_RESEARCH_MODEL=local:qwen3:8b
+uvx --from git+{{ replay.repo }} \
+    deep-research ask "your question" --sources https://example.org/page</code></pre>
+    <p>And keep a report true: <code>deep-research recheck --from run.json</code> reads every page it cited again and says which claims still stand, and <code>deep-research watch</code> does it from cron, keeping each version.</p>
+    <p><a href="{{ replay.repo }}#use-it-with-your-own-ai-tool">Every snippet, what each tool does, and how it stays safe</a>, and <a href="{{ replay.repo }}#run-it-on-a-model-you-host">running on a model you host</a>.</p>
   </section>
 
   <h2 id="problem">The problem</h2>

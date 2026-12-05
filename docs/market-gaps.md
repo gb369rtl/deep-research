@@ -197,3 +197,26 @@ PlusAI's ten tests, 14 of 20 "remote" companies failing the requirement
 measured (it needs labelled sentence-and-constraint pairs). It does not repair a sentence that breaks a constraint, it only
 removes it. Page dates come from the page's own metadata (htmldate) and can be wrong or missing. The cost of the constraint
 pass is not in the plan's estimate.
+
+## 7. A model you host, with no API cost
+
+**The gap.** Open-source research tools are asked, again and again, to run on a local model: 21 GPT Researcher, 5 Open Deep
+Research and 8 STORM issue titles are about local models, and the two projects built for it, Local Deep Research (9,705 stars)
+and local-deep-researcher (9,430 stars), are popular. GPT Researcher's local support is reported buggy. None of the closed
+products can run on your machine.
+
+**What was built.** [Run it on a model you host](../README.md#run-it-on-a-model-you-host): the vendored `llm` package is updated
+to agentllm's `local:` and `compat:` providers, and the project is wired to them.
+
+- Every role, or only some, can be a model on Ollama, LM Studio, llama.cpp or vLLM (`local:<model>`, `LOCAL_LLM_BASE_URL`), or
+  any OpenAI-compatible gateway (`compat:<model>`): `DEEP_RESEARCH_MODEL`, `--model`, the per-role variables and flags.
+- A local role needs no key, never receives the OpenAI key, and costs nothing: the plan, the receipt, the Markdown export and the
+  command line say "local model, no API cost", a spend cap works, and a server set up for a local model starts for real research
+  instead of the demo.
+- `serve` and `ask` ask the model server before a run, and say in a sentence what is missing.
+- The checker, the re-check and the MCP server's checker can all be a local model.
+
+**Still open.** No model server is installed on the build machine, so every test runs against a fake OpenAI-compatible server:
+how a real local model researches is not measured, nor is the checker's error rate on one (`eval calibrate` was not run). Weak
+local models fail at the searchers' tool calls, which the README says. The hosted version does not offer local models: it
+calls Anthropic with the visitor's key and nothing else.

@@ -31,7 +31,7 @@ ROLE_NAMES = ("supervisor", "searcher", "writer", "checker")
 def _roles(args: argparse.Namespace) -> Roles:
     from .config import roles_from
 
-    return roles_from({role: getattr(args, role, None) for role in ROLE_NAMES})
+    return roles_from({role: getattr(args, role, None) for role in (*ROLE_NAMES, "model")})
 
 
 def _database_down(exc: Exception) -> int:
@@ -144,7 +144,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     if public_mode():
         return cmd_serve_public(args.host, args.port)
-    if args.demo_without_keys and not any_key_set():
+    roles = _roles(args)
+    if args.demo_without_keys and not any_key_set(roles=roles):
         from .demo import demo_service
 
         note = "No model or search key was set, so this server started the demo. Set a model key (and a search key to search the web), then restart it, for real research."
@@ -152,8 +153,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             lambda: demo_service(dsn_from_env(), note),
             args.host, args.port, "deep-research demo (no keys set: scripted models, invented corpus) on {url}",
         )
-    roles = _roles(args)
-    return _run_server(lambda: ResearchService(deps_from_env(roles), config=live_config(roles)), args.host, args.port, "deep-research on {url}")
+    return _run_server(lambda: ResearchService(deps_from_env(roles), config=live_config(roles, check_local=True)), args.host, args.port, "deep-research on {url}")
 
 
 def cmd_ask(args: argparse.Namespace) -> int:
@@ -166,7 +166,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from .checking import build_research_graph, summarise_usage
     from .config import live_config
     from .costs import RunStopped, estimate, unpriced
-    from .export import gathered_markdown, money, number_citations, number_findings, outcome, report_markdown
+    from .export import gathered_markdown, local_note, money, number_citations, number_findings, outcome, report_markdown
     from .graph import RunProblem, new_run_id, resume, start
     from .options import OptionsError, RunOptions, parse_options
     from .service import deps_from_env
@@ -174,7 +174,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     roles = _roles(args)
-    cfg = live_config(roles)
+    cfg = live_config(roles, check_local=True)
     files: list[tuple[str, bytes]] = []
     for name in args.files or []:
         try:
@@ -245,6 +245,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
             n = len(proposed) + (1 if held.is_contested else 0)
             if est is None:
                 print(f"Estimate: not known; prices.json has no price for {', '.join(unpriced(models))}.", file=sys.stderr)
+            elif est.local:
+                print(f"Estimate: no API cost. {est.basis}", file=sys.stderr)
             else:
                 print(f"Estimate: about {money(est.typical(n))}, up to {money(est.full(n))} at the full budget (model calls only). {est.basis}", file=sys.stderr)
             if options.spend_cap_usd is not None:
@@ -293,7 +295,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
     run = deps.store.run(run_id)
     # The same Markdown as the web page's export, so the terminal and the download agree.
     print(report_markdown(run, deps.store.passages(number_citations(run["report"]))))
-    print(f"Run {run_id}; cost {money(run['cost_usd'])}", file=sys.stderr)
+    note = local_note(run.get("usage"))
+    print(f"Run {run_id}; cost {note if note == 'local model, no API cost' else money(run['cost_usd']) + (f' ({note})' if note else '')}", file=sys.stderr)
     return 0
 
 
@@ -382,7 +385,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     from .drafts.export import summary_line, to_csv, to_json, to_markdown
     from .drafts.parse import DraftError, parse_bytes
     from .llm import has_credentials, make_llm
-    from .llm.factory import KEY_VARS, parse_spec
+    from .config import key_hint
+    from .llm.factory import parse_spec
     from .sqlite_store import SqliteStore
 
     try:
@@ -406,7 +410,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             judge, judge_name = (lambda: make_llm(spec)), spec
         else:
             print(
-                f"No key for the checker ({spec}): set {' or '.join(KEY_VARS[provider])} to have a model judge each citation. "
+                f"No key for the checker ({spec}): set {key_hint(provider)} to have a model judge each citation. "
                 "This check is a word match only; pass --no-model to say so on purpose.",
                 file=sys.stderr,
             )
@@ -473,7 +477,8 @@ def _recheck_options(args: argparse.Namespace):
     import os
 
     from .llm import has_credentials, make_llm
-    from .llm.factory import KEY_VARS, parse_spec
+    from .config import key_hint
+    from .llm.factory import parse_spec
     from .recheck import RecheckOptions
 
     judge, judge_name = None, ""
@@ -487,7 +492,7 @@ def _recheck_options(args: argparse.Namespace):
         if has_credentials(provider):
             judge, judge_name = (lambda: make_llm(spec)), spec
         else:
-            print(f"No key for the checker ({spec}): set {' or '.join(KEY_VARS[provider])} to have a model judge the claims whose sources changed. "
+            print(f"No key for the checker ({spec}): set {key_hint(provider)} to have a model judge the claims whose sources changed. "
                   "This re-check uses the word match; pass --no-model to say so on purpose.", file=sys.stderr)
     return RecheckOptions(max_sources=args.max_sources, judge=judge, judge_name=judge_name)
 
@@ -672,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def roles(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--model", help="provider:model for every role not set below (or DEEP_RESEARCH_MODEL); local:qwen3:8b runs the whole thing on a model you host, with no API cost")
         for role in ROLE_NAMES:
             p.add_argument(f"--{role}", help=f"provider:model for the {role} (or DEEP_RESEARCH_{role.upper()})")
 

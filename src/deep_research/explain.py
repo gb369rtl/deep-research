@@ -57,10 +57,11 @@ def _provider_error(exc: BaseException) -> str | None:
 def explain(exc: BaseException, stage: str = "") -> str:
     """A sentence for the run page. `stage` is the run's status when it failed (searching, writing...)."""
     from .graph import RunProblem
+    from .llm import LLMError
 
     text = str(exc)
-    if isinstance(exc, RunProblem):
-        return text  # already a sentence for the person
+    if isinstance(exc, (RunProblem, LLMError)):
+        return text  # already a sentence for the person (a local model's server says where it was looked for, and what to run)
     if isinstance(exc, RuntimeError) and text.startswith("Set ") and "_KEY" in text:
         return text  # the search providers and OpenRouter already say which variable to set
     if isinstance(exc, TypeError) and "Could not resolve authentication method" in text:

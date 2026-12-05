@@ -60,7 +60,7 @@ class SpendCapReached(RunStopped):
 def prices(spec: str) -> dict[str, Any] | None:
     """The price entry for `provider:model`; scripted stand-ins cost nothing; None when the table has no price."""
     provider, model = parse_spec(spec)
-    if provider == "scripted":
+    if provider in ("scripted", "local"):  # a model you run yourself has no provider bill
         return {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
     return price_for(provider, model)
 
@@ -208,6 +208,7 @@ class Estimate:
     follow_ups: int  # follow-up searchers the gap check may add at the full budget
     basis: str  # where the figures come from, in a sentence
     stand_in: bool = False  # the models are scripted: nothing costs anything
+    local: bool = False  # every model runs on this person's own machine: no API cost
 
     def typical(self, n: int) -> float:
         return self.spent + self.fixed + n * self.per_question
@@ -220,7 +221,7 @@ class Estimate:
             "typical_usd": round(self.typical(n), 4), "full_budget_usd": round(self.full(n), 4), "spent_usd": round(self.spent, 4),
             "per_question_usd": round(self.per_question, 4), "per_question_full_usd": round(self.per_question_full, 4),
             "fixed_usd": round(self.fixed, 4), "fixed_full_usd": round(self.fixed_full, 4), "follow_ups": self.follow_ups,
-            "basis": self.basis, "stand_in": self.stand_in, "is_estimate": True,
+            "basis": self.basis, "stand_in": self.stand_in, "local": self.local, "is_estimate": True,
         }
 
     @classmethod
@@ -228,7 +229,7 @@ class Estimate:
         """An estimate as recorded with `to_dict`, to show again as it was shown."""
         return cls(
             data["spent_usd"], data["per_question_usd"], data["per_question_full_usd"], data["fixed_usd"], data["fixed_full_usd"],
-            data["follow_ups"], data["basis"], bool(data.get("stand_in")),
+            data["follow_ups"], data["basis"], bool(data.get("stand_in")), bool(data.get("local")),
         )
 
 
@@ -247,6 +248,9 @@ def estimate(models: dict[str, str], budget: Any, *, spent: float = 0.0, history
             return None
     if all(models[r].startswith("scripted:") for r in entries):
         return Estimate(spent, 0.0, 0.0, 0.0, 0.0, follow_ups, "The scripted stand-in models cost nothing.", stand_in=True)
+
+    if all(models[r].startswith(("scripted:", "local:")) for r in entries):
+        return Estimate(spent, 0.0, 0.0, 0.0, 0.0, follow_ups, "Every role runs on a local model, which has no API cost; it uses your own machine's time and power.", local=True)
 
     w, c, g = entries["writer"], entries["checker"], entries["supervisor"]
     half = (max(1, math.ceil(budget.searches / 2)), max(1, math.ceil(budget.pages / 2)))

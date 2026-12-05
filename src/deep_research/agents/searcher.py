@@ -321,7 +321,9 @@ class Searcher:
         messages: list[Any] = [
             UserMessage(f"The overall question: {question}\n\nYour sub-question: {sub_question}")
         ]
-        usage = Usage(cost_usd=0.0, cost_source="price_table")
+        # The running total starts as the kind of usage its model reports: seeded as an API call's, a local model's would add up as "mixed".
+        local = getattr(self.llm, "provider", "") == "local"
+        usage = Usage(cost_usd=0.0, cost_source="local" if local else "price_table", billing="local" if local else "api")
         self._event("searcher_start", sub_question=sub_question)
         findings: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
