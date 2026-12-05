@@ -30,6 +30,19 @@ Properties of the build after adding "Only my files", on the Linux server below 
 | Time per run on files | not measured yet (shared machine) |
 | Whether the gate misses a claim in a connecting sentence | not measured yet: needs labelled sentences and a model key |
 
+## The export pack (2026-12-05)
+
+Properties of the build after adding the single HTML file, the Word file, BibTeX, RIS and the claims CSV, on the Linux server below. No model was called.
+
+| What | Result |
+|---|---|
+| Test suite | 278 of 278 passed on PostgreSQL 19 and 278 of 278 on SQLite; 265 before this feature, 13 added (the new `test_exportpack.py`) |
+| Size of each file for the recorded real run (`replay/data/ff96bd1f58ee.json`: 92 sentences, 6 pages) | single HTML 247 KB, Word 22 KB, claims CSV 138 KB (one row for each of the report's citations), BibTeX 2 KB, RIS 2 KB. Built with `deep-research export --from`, no database |
+| The single HTML file opened from disk (`file://`) in Chromium | at 1440 px and 390 px: the margin opened a cited passage with the checked words highlighted, no request was made to anything, no console error or failed request |
+| The Word file | opened by python-docx (60 paragraphs, styles Title, Quote, Heading 1 found); each footnote reference has its note and every style it uses is defined (a test). Not opened in Word itself: not measured yet |
+| In the hosted container | idle 96.6 MiB (`docker stats`). Two visitor sessions each took away all six files through the browser (a stand-in run's: HTML 51 KB, Word 4.9 KB, CSV 2.3 KB, BibTeX 1.2 KB, RIS 1.1 KB, Markdown 2.3 KB): cgroup peak 126.2 MiB, 112.4 MiB after. No console error at 1440 px or 390 px |
+| Time to build a file | not measured yet (shared machine) |
+
 ## First runs with real models (2026-11-27)
 
 One question, four runs, over six public pages the run was told to read ("my sources": three Wikipedia articles, the Department of Labor's history of the minimum wage, a Bureau of Labor Statistics report, and Wikipedia's David Card article), on the Linux server below, through a local proxy that priced every call. This is one question, not the evaluation the table above describes; those numbers are still not measured.
