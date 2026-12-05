@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -199,3 +201,37 @@ def test_hosted_file_limits_and_other_sessions(fake, site):  # noqa: F811
     failed = hosted_wait(b, run_b, {"done", "failed", "stopped"})
     assert failed["status"] == "failed" and "could not be found" in failed["error"]
     assert run_a in next(s for s in hosted.sessions.values() if run_a in s.runs).runs
+
+
+def test_hosted_files_held_by_all_sessions_together_are_capped(fake, site):  # noqa: F811
+    """Every file is kept in memory until its session ends, so the server holds a fixed total: a few visitors cannot fill the 600 MB."""
+    one = len(NOTE_A) + 400  # about the size of one upload request
+    hosted, _ = make(fake, site, total_file_bytes=2 * one + 100)
+    a, b = visitor(hosted), visitor(hosted)
+    start(a, None), start(b, None)
+    send = lambda http: http.post("/api/files", files=[("files", ("notes.md", NOTE_A, "text/markdown"))])  # noqa: E731
+    assert send(a).status_code == 200 and send(a).status_code == 200
+    full = send(b)
+    assert full.status_code == 503 and "holding as many uploaded files as it can" in full.json()["detail"]
+    assert next(s for s in hosted.sessions.values()).file_bytes > 0 and sum(s.file_bytes for s in hosted.sessions.values()) <= hosted.limits.total_file_bytes
+    hosted.end(next(s for s in hosted.sessions.values() if s.file_bytes))  # the first session ends: its files are gone with it
+    assert send(b).status_code == 200
+
+
+def test_hosted_memory_is_handed_back_when_a_run_ends(fake, site, monkeypatch):  # noqa: F811
+    from deep_research.hosted import sessions
+
+    released = []
+    monkeypatch.setattr(sessions, "release_memory", lambda: released.append(1))
+    hosted, _ = make(fake, site)
+    http = visitor(hosted)
+    run_id = start(http, None).json()["id"]
+    hosted_wait(http, run_id, {"awaiting_plan"})
+    plan = http.get(f"/api/runs/{run_id}").json()["plan"]
+    assert http.post(f"/api/runs/{run_id}/plan", json={"plan": plan}).status_code == 200
+    assert hosted_wait(http, run_id, {"done", "failed", "stopped"})["status"] == "done"
+    for _ in range(50):  # the run's end is reported from its thread, just after the status changes
+        if released:
+            break
+        time.sleep(0.1)
+    assert released

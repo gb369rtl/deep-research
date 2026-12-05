@@ -135,7 +135,7 @@ Constants in [hosted/limits.py](src/deep_research/hosted/limits.py); the home pa
 | Runs per address per hour | 10; key checks 30 |
 | One run's time | 10 minutes, then it stops as if Stop were pressed, and says why |
 | Pages per run | 8, each at most 4 MB and 20 seconds |
-| Your own files | 6 in one upload, each at most 3 MB, 20 MB in a session; kept in the session's memory only |
+| Your own files | 6 in one upload, each at most 3 MB, 20 MB in a session and 24 MB on the whole server; kept in the session's memory only (past 24 MB, "This server is holding as many uploaded files as it can") |
 | Check my draft | 30 cited sources and 200 citations a check; a pasted draft of 200,000 characters or a file of 3 MB; a check counts as a run in every limit above |
 | Spend cap | $0.50 by default, $5 at most; one run per session at a time |
 | Question, sub-question, request | 600 characters, 400 characters, 64 KB |
@@ -239,7 +239,7 @@ On the hosted version a check counts as a run: two at once on the server, ten an
 - **Writing.** The writer cites passage numbers it was given, and code drops any other.
 - **Releasing.** A last gate, in code and after every model: a sentence citing a passage outside your files is removed and listed under Not confirmed ("it cited something outside your files"), as is a disagreement with a side outside them, and a connecting sentence that states a figure or reports a finding while citing none of your files. The receipt says how many files the report could cite and how many citations and sentences code removed. The same gate, without the last rule, guards "Only pages I list".
 
-In the web app, choose "Only my files" under Sources on the plan and pick the files; from the command line, `deep-research ask "question" --files report.pdf notes.docx`; through the API, `POST /api/files` (multipart, field `files`) returns their numbers for the plan's `"sources": {"mode": "files", "files": [...]}`. On the hosted version the files live in your session only: at most 6 in one upload, 3 MB each and 20 MB in a session, deleted with it.
+In the web app, choose "Only my files" under Sources on the plan and pick the files; from the command line, `deep-research ask "question" --files report.pdf notes.docx`; through the API, `POST /api/files` (multipart, field `files`) returns their numbers for the plan's `"sources": {"mode": "files", "files": [...]}`. On the hosted version the files live in your session only: at most 6 in one upload, 3 MB each, 20 MB in a session and 24 MB held by all sessions together (a file in memory costs about 5 MiB for each MB of text), deleted with the session.
 
 ## Use it with your own AI tool
 

@@ -40,7 +40,7 @@ from ..pages import configure, run_context
 from ..service import AlreadyFinished, ResearchService
 from . import keys
 from .limits import CHECKER, DEFAULT_MODEL, EXAMPLE_QUESTION, MODELS, Limits
-from .sessions import CHECK, KEY, SOURCES_NOTE, STANDIN, Hosted, Refused, Session
+from .sessions import CHECK, KEY, SOURCES_NOTE, STANDIN, Hosted, Refused, Session, release_memory
 
 HERE = Path(__file__).resolve().parent.parent
 COOKIE = "dr_session"
@@ -426,8 +426,15 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
         length = int(request.headers.get("content-length") or 0)
         if session.file_bytes + length > limits.session_file_bytes:
             raise Refused(413, f"This session has had {limits.session_file_bytes / 1e6:.0f} MB of files, the most it takes. End the session to start again.")
-        stored = await upload(request, session.store, max_files=limits.files, max_bytes=limits.file_bytes)
-        session.file_bytes += length
+        if hosted.file_bytes_held() + length > limits.total_file_bytes:
+            raise Refused(503, "This server is holding as many uploaded files as it can. Try again in a few minutes, or run deep-research on your own machine.")
+        session.file_bytes += length  # counted before the upload is read, so two uploads at once cannot both pass
+        try:
+            stored = await upload(request, session.store, max_files=limits.files, max_bytes=limits.file_bytes)
+        except BaseException:
+            session.file_bytes -= length
+            raise
+        release_memory()
         return {"files": stored}
 
     # ---- Check my draft: in the visitor's session, read with the guarded fetcher; judged by Haiku on their key, if they give one

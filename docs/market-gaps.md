@@ -103,6 +103,8 @@ passage numbers it was given; and a gate at release removes any sentence citing 
 side outside the files, and any connecting sentence that states a figure or finding while citing none of them, listing
 each under Not confirmed. The receipt says what the gate removed.
 
+**Hosted.** Files live in the session's memory, so the server holds at most 24 MB of them across all sessions (20 MB in one, 6 files of 3 MB in an upload) and refuses more with a sentence; the measurement is in [RESULTS.md](../RESULTS.md).
+
 **Still open.** Scanned PDFs need OCR (they come back unreadable, and say so). A file's own sources are not followed. The
 rule for connecting sentences is a heuristic on their words (figures, "according to", "a study found"), so a claim worded
 without either could still pass through a connecting sentence; the citation check does not read connecting sentences.
