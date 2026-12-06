@@ -35,7 +35,8 @@
       <button type="submit" id="with-key">Plan the research</button>
       <button type="submit" class="quiet" name="standin" value="1" id="standin">Try without a key</button>
     </div>
-    <p class="hint">Without a key, the stand-in runs instead: scripted models on an invented sample of five pages, answered inside this app. It shows how the pipeline works; it is not research, and every page it makes says so.</p>
+    <p class="standin-note" id="standin-note" role="status"{% if not note %} hidden{% endif %}>{{ note }}</p>
+    <p class="hint" id="standin-hint">Without a key, the stand-in runs instead: scripted models on an invented sample of five pages about nesting birds on a lake, answered inside this app. It answers only its sample question, “{{ sample_question }}”, whatever you type above: <button type="button" class="linkish" id="use-sample" data-question="{{ sample_question }}">use the sample question</button>. It shows how the pipeline works; it is not research, and every page it makes says so.</p>
   </form>
 
   <section class="colophon" aria-labelledby="h-hosted">

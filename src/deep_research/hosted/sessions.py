@@ -54,11 +54,14 @@ SOURCES_NOTE = "The hosted version reads only the pages you list: it has no web 
 
 
 class Refused(Exception):
-    """A request the hosted version turns down, with the HTTP status and a sentence for the visitor."""
+    """A request the hosted version turns down, with the HTTP status and a sentence for the visitor.
 
-    def __init__(self, status: int, sentence: str):
+    `data` rides along in the JSON answer for the page's script (the stand-in's sample question, say).
+    """
+
+    def __init__(self, status: int, sentence: str, **data: str):
         super().__init__(sentence)
-        self.status, self.sentence = status, sentence
+        self.status, self.sentence, self.data = status, sentence, data
 
 
 class ListedOnly:

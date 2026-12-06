@@ -60,6 +60,9 @@ CORPUS["/gazette/survey-republished"] = (
     "Northern lake survey, 2025 results (republished)", "2025-04-09",
     [*CORPUS["/survey-2025"][2], "Republished by the Lakeside Gazette, an invented paper, with the survey's permission."],
 )
+# The one question the scripted models can answer: the plan below and the corpus above are about it. The hosted
+# stand-in takes this question and no other, rather than putting a lake report under someone else's question.
+SAMPLE_QUESTION = "Are the nesting birds of the northern lake declining, and has the new marina harmed them?"
 PLAN = [
     "What do the spring nesting surveys show about the trend?",
     "Has the new marina affected nesting nearby?",
