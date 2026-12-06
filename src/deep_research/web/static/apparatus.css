@@ -286,7 +286,9 @@ fieldset.frozen .outline .text { cursor: default; }
 .key-result:empty { margin: 0; }
 .ask .models .hint { margin: 8px 0 0; }
 .ask-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 28px 0 8px; }
-.ask-actions + .hint { margin-top: 4px; }
+.ask-actions + .standin-note, .standin-note { margin: 4px 0 12px; padding: 8px 0 8px 12px; border-left: 2px solid var(--sigla); max-width: 64ch; font-weight: 500; }
+.standin-note[hidden] { display: none; }
+.ask-actions + .hint, .standin-note + .hint { margin-top: 4px; }
 .spend { font: 400 15px/24px var(--sans); margin: 8px 0; font-variant-numeric: tabular-nums; }
 .spend strong { font-weight: 600; }
 .spend .meta { color: var(--ink-2); }

@@ -1,7 +1,8 @@
 #!/bin/bash
 # The hosted version in its container, as CI checks it: start the image with PUBLIC_MODE=1
 # (read-only root, as deployed), time `docker start` to /healthz answering 200, then run
-# the stand-in from question to report through the API, with the session's cookie.
+# the stand-in from question to report through the API, with the session's cookie. The stand-in answers only its
+# sample question (demo.SAMPLE_QUESTION), so that is the question asked here; another gets a 400.
 #   .github/public-smoke.sh IMAGE [PORT]
 set -euo pipefail
 image="$1"
@@ -30,7 +31,7 @@ wait_for() {
 }
 
 run=$(curl -fsS -c "$jar" -b "$jar" -X POST "$base/api/runs" -H 'Content-Type: application/json' \
-  -d '{"question": "Has the new marina harmed the lake'"'"'s nesting birds?", "standin": true}' \
+  -d '{"question": "Are the nesting birds of the northern lake declining, and has the new marina harmed them?", "standin": true}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 wait_for "$run" "awaiting_plan"
 plan=$(curl -fsS -b "$jar" "$base/api/runs/$run" | python3 -c 'import json,sys; print(json.dumps({"plan": json.load(sys.stdin)["plan"]}))')

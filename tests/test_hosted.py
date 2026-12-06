@@ -28,10 +28,11 @@ from fastapi.testclient import TestClient
 from web import LONG, Site, article
 
 from deep_research import cli
+from deep_research.demo import SAMPLE_QUESTION
 from deep_research.fetch.guard import Guard
 from deep_research.hosted import keys
 from deep_research.hosted.app import COOKIE, create_public_app
-from deep_research.hosted.limits import LIMITS
+from deep_research.hosted.limits import EXAMPLE_QUESTION, LIMITS
 from deep_research.hosted.sessions import Hosted
 from deep_research.replay import build
 
@@ -92,7 +93,9 @@ def wait_for(http: TestClient, run_id: str, statuses: set[str], timeout: float =
     raise AssertionError(f"run {run_id} stuck at {body.get('status')}")
 
 
-def start(http: TestClient, key: str | None, question: str = QUESTION, model: str = "claude-haiku-5-5"):
+def start(http: TestClient, key: str | None, question: str | None = None, model: str = "claude-haiku-5-5"):
+    """Start a run: on `key`, or the stand-in (which answers only its sample question) when there is none."""
+    question = question or (QUESTION if key else SAMPLE_QUESTION)
     headers = {keys.HEADER: key} if key else {}
     return http.post("/api/runs", json={"question": question, "model": model, "standin": key is None}, headers=headers)
 
@@ -123,7 +126,7 @@ def test_a_stand_in_session_from_question_to_report(fake, site):
     assert "Your Anthropic API key" in home and "Used only for this session, sent only to Anthropic, never stored or logged." in home
     assert 'href="https://console.anthropic.com/"' in home and "Try without a key" in home and 'class="mode">Live<' in home
 
-    resp = start(http, None, "Has the new marina harmed the lake's nesting birds?")
+    resp = start(http, None)
     run_id = resp.json()["id"]
     assert resp.status_code == 200 and COOKIE in resp.cookies
     wait_for(http, run_id, {"awaiting_plan"})
@@ -150,10 +153,79 @@ def test_a_stand_in_session_from_question_to_report(fake, site):
 def test_without_javascript_only_the_stand_in_starts(fake, site):
     hosted, _ = make(fake, site)
     http = visitor(hosted)
-    resp = http.post("/runs", data={"question": "Has the marina harmed the birds?", "standin": "1"}, follow_redirects=False)
+    resp = http.post("/runs", data={"question": SAMPLE_QUESTION, "standin": "1"}, follow_redirects=False)
     assert resp.status_code == 303 and resp.headers["location"].startswith("/runs/")
     resp = http.post("/runs", data={"question": "Anything?"})
     assert resp.status_code == 400 and "needs JavaScript" in resp.text
+
+
+# ---- the stand-in answers only its own sample question ---------------------------------------------
+
+
+def test_the_home_page_says_what_the_stand_in_answers(fake, site):
+    """The visitor reads, before choosing, that without a key only the sample question is answered; the sample is one click."""
+    home = visitor(make(fake, site)[0]).get("/").text
+    hint = home.split('id="standin-hint"')[1].split("</p>")[0]
+    assert "answers only its sample question" in hint and SAMPLE_QUESTION in hint and "lake" in hint
+    assert f'id="use-sample" data-question="{SAMPLE_QUESTION}"' in hint
+    assert 'id="standin-note"' in home and 'id="standin-note" role="status" hidden' in home  # said only when needed
+    # Visitors who bring a key keep the recorded runs' question, untouched.
+    assert f'id="use-example" data-question="{EXAMPLE_QUESTION}"' in home and "Use the question of the recorded runs" in home
+
+
+def test_the_stand_in_refuses_a_question_it_cannot_answer_and_starts_nothing(fake, site):
+    """Over the API: a 400 that names the sample question. No session, no run, and nothing counted against the visitor's hour."""
+    hosted, _ = make(fake, site, runs_per_ip_per_hour=1)
+    http = visitor(hosted)
+    resp = start(http, None, EXAMPLE_QUESTION)  # the US minimum wage question of the recorded runs
+    body = resp.json()
+    assert resp.status_code == 400 and COOKIE not in resp.cookies
+    assert body["sample_question"] == SAMPLE_QUESTION
+    assert "answers only its own sample question" in body["detail"] and SAMPLE_QUESTION in body["detail"] and "key" in body["detail"]
+    assert not hosted.sessions and hosted.working_count() == 0
+    assert "Your runs in this session" not in http.get("/").text
+    # The refusal was not a run: the one run an hour this visitor's address gets is still theirs.
+    ok = start(http, None, SAMPLE_QUESTION)
+    assert ok.status_code == 200, ok.text
+    wait_for(http, ok.json()["id"], {"awaiting_plan"})
+
+
+def test_the_stand_in_takes_its_sample_question_however_it_is_typed(fake, site):
+    hosted, _ = make(fake, site)
+    http = visitor(hosted)
+    typed = "  " + SAMPLE_QUESTION.upper().replace(" ", "\n ", 3) + "  "
+    resp = start(http, None, typed)
+    assert resp.status_code == 200, resp.text
+    run_id = resp.json()["id"]
+    run = wait_for(http, run_id, {"awaiting_plan"})
+    assert run["question"] == SAMPLE_QUESTION  # recorded as the sample's own question, not as typed
+
+
+def test_a_visitor_with_a_key_can_still_ask_the_recorded_runs_question(fake, site):
+    hosted, _ = make(fake, site)
+    http = visitor(hosted)
+    resp = start(http, new_key(), EXAMPLE_QUESTION)
+    assert resp.status_code == 200, resp.text
+    wait_for(http, resp.json()["id"], {"awaiting_plan"})
+    assert EXAMPLE_QUESTION in http.get(f"/runs/{resp.json()['id']}").text
+
+
+def test_without_javascript_the_sample_question_replaces_another_and_waits_to_be_chosen(fake, site):
+    """The form posts the stand-in's button: another question starts nothing, the box now holds the sample, and the page says so."""
+    hosted, _ = make(fake, site)
+    http = visitor(hosted)
+    resp = http.post("/runs", data={"question": EXAMPLE_QUESTION, "standin": "1"}, follow_redirects=False)
+    assert resp.status_code == 200 and "location" not in resp.headers and COOKIE not in resp.cookies and not hosted.sessions
+    textarea = re.search(r'<textarea[^>]*>(.*?)</textarea>', resp.text, re.S).group(1)
+    assert textarea == SAMPLE_QUESTION and "minimum wage" not in textarea
+    note = resp.text.split('id="standin-note"')[1].split("</p>")[0]
+    assert "hidden" not in note.split(">")[0] and "only its own sample question" in note and "in the box now" in note and "again" in note
+    # Choosing it again, with the sample in the box, starts the run.
+    again = http.post("/runs", data={"question": SAMPLE_QUESTION, "standin": "1"}, follow_redirects=False)
+    assert again.status_code == 303 and again.headers["location"].startswith("/runs/")
+    wait_for(http, again.headers["location"].rsplit("/", 1)[1], {"awaiting_plan"})
+    # Nothing to say when the sample was already there: the home page carries no note.
+    assert 'id="standin-note" role="status" hidden' in http.get("/").text
 
 
 # ---- the key ------------------------------------------------------------------------------------
@@ -280,7 +352,7 @@ def test_a_run_shows_its_spend_while_it_works(fake, site):
 def test_one_sessions_data_is_never_visible_to_another(fake, site):
     hosted, _ = make(fake, site)
     alice, bob, stranger = visitor(hosted), visitor(hosted), visitor(hosted)
-    a = start(alice, None, "Has the new marina harmed the lake's nesting birds?").json()["id"]
+    a = start(alice, None).json()["id"]
     wait_for(alice, a, {"awaiting_plan"})
     alice.post(f"/api/runs/{a}/plan", json={"plan": alice.get(f"/api/runs/{a}").json()["plan"]})
     wait_for(alice, a, {"done"})
@@ -295,7 +367,7 @@ def test_one_sessions_data_is_never_visible_to_another(fake, site):
             assert resp.status_code == 404 and "marina" not in resp.text, path
         assert http.post(f"/api/runs/{a}/stop").status_code == 404
         assert http.post(f"/api/runs/{a}/plan", json={"plan": ["x"]}).status_code == 404
-        assert "marina" not in http.get("/").text
+        assert a not in http.get("/").text  # Alice's run is not listed on their home page (which names the sample question, marina and all)
         for pid, text in alice_passages.items():  # passage ids are per session: Bob's own, or nothing
             assert text not in http.get(f"/api/passages/{pid}").text
     assert alice.get(f"/runs/{b}").status_code == 404
@@ -304,7 +376,7 @@ def test_one_sessions_data_is_never_visible_to_another(fake, site):
 def test_expiry_deletes_the_data(fake, site):
     hosted, clock = make(fake, site)
     http = visitor(hosted)
-    run_id = start(http, None, "Has the new marina harmed the lake's nesting birds?").json()["id"]
+    run_id = start(http, None).json()["id"]
     wait_for(http, run_id, {"awaiting_plan"})
     session = next(iter(hosted.sessions.values()))
     store = session.store
@@ -324,7 +396,7 @@ def test_expiry_deletes_the_data(fake, site):
 def test_a_visitor_can_end_their_session_now(fake, site):
     hosted, _ = make(fake, site)
     http = visitor(hosted)
-    run_id = start(http, None, "Has the new marina harmed the lake's nesting birds?").json()["id"]
+    run_id = start(http, None).json()["id"]
     wait_for(http, run_id, {"awaiting_plan"})
     store = next(iter(hosted.sessions.values())).store
     assert http.post("/api/session/end").json()["ended"] is True

@@ -35,6 +35,7 @@ from ..api import PlanBody, checked_plan, event_stream, markdown_export, pack_ex
 from ..exportpack import FORMATS as EXPORT_PACK
 from ..config import Config
 from ..costs import call_bound, prices
+from ..demo import SAMPLE_QUESTION
 from ..graph import new_run_id
 from ..options import RunOptions
 from ..pages import configure, run_context
@@ -48,6 +49,14 @@ COOKIE = "dr_session"
 LOST = (
     "Your session has ended: it was idle for {minutes} minutes, you ended it, or the server restarted. "
     "Everything in it was deleted, so this run is gone. Start a new one from the home page."
+)
+STANDIN_ONLY = (
+    "Without a key the stand-in answers only its own sample question, “{question}”. "
+    "Choose “Try without a key” with that question, or paste your Anthropic API key to research your own."
+)
+STANDIN_NOTE = (
+    "Without a key the stand-in answers only its own sample question, so that question is in the box now instead of yours. "
+    "Choose “Try without a key” again to run it."
 )
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
@@ -212,7 +221,7 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
     @app.exception_handler(Refused)
     async def refused(request: Request, exc: Refused):
         if wants_json(request):
-            return JSONResponse({"detail": exc.sentence}, status_code=exc.status)
+            return JSONResponse({"detail": exc.sentence, **exc.data}, status_code=exc.status)
         return message_page(request, "Not now", exc.sentence, exc.status)
 
     @app.exception_handler(HTTPException)
@@ -224,11 +233,11 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
         return message_page(request, title, sentence, exc.status_code)
 
     # ---- the home page and starting a run ----------------------------------------------------
-    def home(request: Request, *, error: str = "", question: str = "", status: int = 200) -> HTMLResponse:
+    def home(request: Request, *, error: str = "", note: str = "", question: str = "", status: int = 200) -> HTMLResponse:
         session, lost = session_of(request)
         context = {
-            "config": home_config, "hosted": hosted_context(session), "lost": lost and not error, "error": error,
-            "question": question, "runs": session.store.runs(50) if session else [], "models": MODELS, "default_model": DEFAULT_MODEL,
+            "config": home_config, "hosted": hosted_context(session), "lost": lost and not error, "error": error, "note": note,
+            "question": question, "sample_question": SAMPLE_QUESTION, "runs": session.store.runs(50) if session else [], "models": MODELS, "default_model": DEFAULT_MODEL,
             "example_question": EXAMPLE_QUESTION, "idle_minutes": limits.idle_minutes,
         }
         response = templates.TemplateResponse(request, "hosted_home.html", context, status_code=status)
@@ -246,7 +255,13 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
             raise Refused(400, "Write a question first.")
         if len(question) > limits.question_chars:
             raise Refused(400, f"Keep the question under {limits.question_chars} characters.")
-        if not body.standin and body.model not in MODELS:
+        if body.standin:
+            # The scripted models can answer one question. Another would get a report about lake birds under its own
+            # title, so nothing starts (and nothing counts against the visitor's runs an hour) until the sample is asked.
+            if question.casefold() != SAMPLE_QUESTION.casefold():
+                raise Refused(400, STANDIN_ONLY.format(question=SAMPLE_QUESTION), sample_question=SAMPLE_QUESTION)
+            question = SAMPLE_QUESTION
+        elif body.model not in MODELS:
             raise Refused(400, "Choose one of the models offered.")
         session, _ = session_of(request)
         if session is not None and session.working:
@@ -293,6 +308,8 @@ def create_public_app(hosted: Hosted | None = None, *, sweep: bool = True) -> Fa
         try:
             session, run_id = start(request, AskBody(question=question, standin=True), None)
         except Refused as exc:
+            if "sample_question" in exc.data:  # not an error: the sample takes the box and waits to be chosen
+                return home(request, note=STANDIN_NOTE, question=SAMPLE_QUESTION)
             return home(request, error=exc.sentence, question=question, status=exc.status)
         response = RedirectResponse(f"/runs/{run_id}", status_code=303)
         set_cookie(request, response, session)
