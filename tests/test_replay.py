@@ -164,10 +164,16 @@ def test_the_landing_page_puts_try_it_live_first_once_deployed(tmp_path):
     assert "being deployed" not in door and check_site(out) == []
 
 
+def test_the_committed_live_json_names_the_hosted_app():
+    url = json.loads((DATA.parent / "live.json").read_text())["url"]
+    assert url == "https://deep-research.geetam.dev/"
+
+
 def test_the_landing_page_says_the_live_version_is_being_deployed_until_it_is(tmp_path):
-    assert json.loads((DATA.parent / "live.json").read_text()) == {"url": ""}  # the committed state, until deploy
+    none_yet = tmp_path / "none-yet.json"
+    none_yet.write_text(json.dumps({"url": ""}))
     out = tmp_path / "_site"
-    build(DATA, out)
+    build(DATA, out, none_yet)
     door = front_door(out)
     first = re.findall(r'<a class="act[^"]*" href="([^"]+)">([^<]+)</a>', door)
     assert first[0] == ("#run-it", "Live version: being deployed")  # points to Run it yourself
@@ -204,8 +210,10 @@ def test_check_my_draft_is_a_live_entry_point_once_deployed(tmp_path):
 
 
 def test_check_my_draft_before_deploy_points_to_a_recorded_check(tmp_path):
+    none_yet = tmp_path / "none-yet.json"
+    none_yet.write_text(json.dumps({"url": ""}))
     out = tmp_path / "_site"
-    build(DATA, out)
+    build(DATA, out, none_yet)
     door = check_door(out)
     assert "being deployed" in door and 'href="checks/' in door
     assert check_site(out) == []
