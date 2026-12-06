@@ -2,7 +2,7 @@
 
 See it: https://gb369rtl.github.io/deep-research/ (recorded runs, replayed)
 
-Try it live: https://deep-research.geetam.dev/ . The hosted version, where you bring your own Anthropic API key (or try the stand-in without one): [The hosted version](#the-hosted-version). The first visit may take a few seconds while the server wakes. The page above links to it.
+Try it live: https://deep-research.geetam.dev/ . The hosted version, where you bring your own Anthropic API key (or try the stand-in without one): [The hosted version](#the-hosted-version). It shares one small server with four other demos, so the first visit can take up to about a minute while it starts, or say the server is busy. The page above links to it.
 
 A research agent that answers a question with a written report in which every sentence of findings cites a passage that was actually fetched and stored, and a separate check reads each sentence against that passage before the report is released. Anything the check cannot confirm is taken out and listed at the end, not left in. You ask in the browser, edit the plan and choose what it may read (the web, only some sites, or only pages you list) before any searching starts, see what it should cost and cap what it may spend, watch the searchers read, stop the run if you want, and take the finished report away as Markdown with numbered sources or as a PDF. Every source is labelled by type beside its citation, and a contested question gets a section for the evidence against.
 
